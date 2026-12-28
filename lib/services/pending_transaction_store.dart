@@ -13,7 +13,7 @@ class PendingTransactionStore {
   PendingTransactionStore._();
 
   static const String _key = 'pending_transactions';
-  static const int _maxPending = 100;
+  static const int _maxPending = 300;
 
   /// Load all pending (unreviewed) transactions from device storage.
   static Future<List<Transaction>> load() async {
@@ -35,8 +35,9 @@ class PendingTransactionStore {
   static Future<void> save(List<Transaction> pending) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final trimmed =
-          pending.length > _maxPending ? pending.sublist(0, _maxPending) : pending;
+      final trimmed = pending.length > _maxPending
+          ? pending.sublist(0, _maxPending)
+          : pending;
       final raw = json.encode(trimmed.map((t) => t.toLocalJson()).toList());
       await prefs.setString(_key, raw);
     } catch (e) {

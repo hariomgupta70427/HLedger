@@ -10,13 +10,40 @@ const GROQ_CHAT = 'https://api.groq.com/openai/v1/chat/completions';
 const GROQ_MODELS = 'https://api.groq.com/openai/v1/models';
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 
-/** Preferred Groq models. Verified against the live API 2026-08-20. */
-const GROQ_PREFERRED = ['openai/gpt-oss-120b', 'groq/compound-mini'];
+/**
+ * In order of preference. Free quotas are counted per model, so each name here
+ * is also more room: when one is used up the next still answers.
+ */
+const GROQ_PREFERRED = ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-20b'];
 
-/** Gemini `-latest` aliases cannot be retired the way a pinned slug can. */
-const GEMINI_PREFERRED = ['gemini-flash-latest', 'gemini-2.0-flash'];
+/** The `-latest` alias cannot be retired the way a pinned slug can. */
+const GEMINI_PREFERRED = ['gemini-flash-latest', 'gemini-3.5-flash-lite'];
 
-const TIMEOUT_MS = 25000;
+/** Runs on Cloudflare itself, so it needs no key and shares no quota. */
+const WORKERS_AI_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+
+/** One slow model must not use up the time the others need. */
+const ATTEMPT_MS = 9000;
+
+/** The app gives up at 40 s. Answering before that keeps the error ours. */
+const DEADLINE_MS = 28000;
+
+/**
+ * Models that said "too many requests", and until when to leave them alone.
+ * Kept per isolate: without it, every user after the first would wait for the
+ * same refusal.
+ */
+const resting = new Map();
+
+const isResting = (model) => (resting.get(model) || 0) > Date.now();
+
+function rest(model, response) {
+  const asked = Number(response?.headers?.get?.('retry-after'));
+  const seconds = Number.isFinite(asked) && asked > 0 ? Math.min(asked, 600) : 30;
+  resting.set(model, Date.now() + seconds * 1000);
+}
+
+export const forgetResting = () => resting.clear();
 
 /** Failure kinds the client is allowed to know about. */
 export const Failure = {
@@ -32,18 +59,30 @@ function supportsReasoningEffort(model) {
   return model.startsWith('openai/gpt-oss');
 }
 
-async function postJson(url, headers, body) {
+async function postJson(url, headers, body, deadline) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const left = Math.max(1, Math.min(ATTEMPT_MS, deadline - Date.now()));
+  const timer = setTimeout(() => controller.abort(), left);
   try {
-    return await fetch(url, {
+    const response = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...headers },
       body: JSON.stringify(body),
       signal: controller.signal,
     });
+    // Read inside the time limit: a provider can stall after its headers.
+    const text = await response.text();
+    return { ok: response.ok, status: response.status, headers: response.headers, text };
   } finally {
     clearTimeout(timer);
+  }
+}
+
+function readJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
   }
 }
 
@@ -78,15 +117,26 @@ function parseModelJson(text) {
   }
   if (!parsed || typeof parsed !== 'object') return null;
 
-  const allowed = ['ADD_TRANSACTION', 'ADD_TASK', 'GET_BALANCE', 'NONE'];
-  const action = allowed.includes(parsed.action) ? parsed.action : 'NONE';
-  const reply = typeof parsed.reply === 'string' ? parsed.reply : '';
+  const reply = typeof parsed.reply === 'string' ? parsed.reply.trim() : '';
   if (!reply) return null;
+
+  const object = (value) =>
+    value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+  const items = (Array.isArray(parsed.items) ? parsed.items : [parsed.data])
+    .filter(object)
+    .slice(0, 5);
+  const allowed = ['ADD_TRANSACTION', 'ADD_TASK', 'ASK_LEDGER', 'NONE'];
+  let action = allowed.includes(parsed.action) ? parsed.action : 'NONE';
+  if (action === 'ADD_TRANSACTION' && !items.length) action = 'NONE';
+  if (action === 'ASK_LEDGER' && !object(parsed.ask)) action = 'NONE';
 
   return {
     action,
     reply,
-    data: parsed.data && typeof parsed.data === 'object' ? parsed.data : null,
+    lang: ['en', 'hinglish', 'hi'].includes(parsed.lang) ? parsed.lang : 'hinglish',
+    data: action === 'ADD_TRANSACTION' ? items[0] : object(parsed.data),
+    items: action === 'ADD_TRANSACTION' ? items : [],
+    ask: action === 'ASK_LEDGER' ? parsed.ask : null,
   };
 }
 
@@ -109,6 +159,7 @@ async function groqModels(apiKey) {
   try {
     const response = await fetch(GROQ_MODELS, {
       headers: { Authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(4000),
     });
     if (!response.ok) return [];
     const body = await response.json();
@@ -130,10 +181,15 @@ async function groqModels(apiKey) {
   }
 }
 
-async function callGroq(apiKey, messages, models) {
+async function callGroq(apiKey, messages, models, deadline) {
   let worst = null;
 
   for (const model of models) {
+    if (Date.now() >= deadline) break;
+    if (isResting(model)) {
+      worst = worst || Failure.rateLimited;
+      continue;
+    }
     const body = {
       model,
       messages,
@@ -143,26 +199,33 @@ async function callGroq(apiKey, messages, models) {
       max_tokens: 1024,
       response_format: { type: 'json_object' },
     };
+    // Small talk needs no long deliberation, and thinking spends the quota.
     if (supportsReasoningEffort(model)) body.reasoning_effort = 'low';
 
     let response;
     try {
-      response = await postJson(GROQ_CHAT, { Authorization: `Bearer ${apiKey}` }, body);
+      response = await postJson(GROQ_CHAT, { Authorization: `Bearer ${apiKey}` }, body, deadline);
     } catch (error) {
-      worst = worst || (error.name === 'AbortError' ? Failure.timeout : Failure.server);
-      continue;
+      if (error.name !== 'AbortError') {
+        worst = worst || Failure.server;
+        continue;
+      }
+      // Its other models are likely as slow, and the next provider needs time.
+      rest(model);
+      worst = worst || Failure.timeout;
+      break;
     }
 
     if (!response.ok) {
-      const text = await response.text();
-      const failure = classify(response.status, text);
+      const failure = classify(response.status, response.text);
+      if (failure === Failure.rateLimited) rest(model, response);
       worst = worst || failure;
       console.log(`groq ${model} -> ${response.status} (${failure})`);
       if (failure === Failure.unauthorized) break;
       continue;
     }
 
-    const payload = await response.json();
+    const payload = readJson(response.text);
     const parsed = parseModelJson(payload?.choices?.[0]?.message?.content);
     if (parsed) return { ok: true, provider: 'groq', model, ...parsed };
     worst = worst || Failure.malformed;
@@ -173,7 +236,7 @@ async function callGroq(apiKey, messages, models) {
 
 // ── Gemini ──
 
-async function callGemini(apiKey, messages) {
+async function callGemini(apiKey, messages, deadline) {
   const system = messages
     .filter((m) => m.role === 'system')
     .map((m) => m.content)
@@ -188,6 +251,11 @@ async function callGemini(apiKey, messages) {
   let worst = null;
 
   for (const model of GEMINI_PREFERRED) {
+    if (Date.now() >= deadline) break;
+    if (isResting(model)) {
+      worst = worst || Failure.rateLimited;
+      continue;
+    }
     const body = {
       contents,
       generationConfig: {
@@ -205,22 +273,29 @@ async function callGemini(apiKey, messages) {
         // Header rather than ?key=, so the secret cannot land in a logged URL.
         { 'x-goog-api-key': apiKey },
         body,
+        deadline,
       );
     } catch (error) {
-      worst = worst || (error.name === 'AbortError' ? Failure.timeout : Failure.server);
-      continue;
+      if (error.name !== 'AbortError') {
+        worst = worst || Failure.server;
+        continue;
+      }
+      // Its other models are likely as slow, and the next provider needs time.
+      rest(model);
+      worst = worst || Failure.timeout;
+      break;
     }
 
     if (!response.ok) {
-      const text = await response.text();
-      const failure = classify(response.status, text);
+      const failure = classify(response.status, response.text);
+      if (failure === Failure.rateLimited) rest(model, response);
       worst = worst || failure;
       console.log(`gemini ${model} -> ${response.status} (${failure})`);
       if (failure === Failure.unauthorized) break;
       continue;
     }
 
-    const payload = await response.json();
+    const payload = readJson(response.text);
     const text = (payload?.candidates?.[0]?.content?.parts || [])
       .map((part) => part?.text || '')
       .join('');
@@ -232,14 +307,50 @@ async function callGemini(apiKey, messages) {
   return { ok: false, failure: worst || Failure.malformed };
 }
 
+// ── Workers AI ──
+
+async function callWorkersAi(ai, messages, deadline) {
+  if (isResting(WORKERS_AI_MODEL)) return { ok: false, failure: Failure.rateLimited };
+  let timer;
+  try {
+    const answer = await Promise.race([
+      ai.run(WORKERS_AI_MODEL, {
+        messages,
+        temperature: 0.7,
+        max_tokens: 700,
+        response_format: { type: 'json_object' },
+      }),
+      new Promise((_, reject) => {
+        const left = Math.max(1, deadline - Date.now());
+        timer = setTimeout(() => reject(new Error('timeout')), left);
+      }),
+    ]);
+    const raw = answer?.response;
+    const parsed = parseModelJson(typeof raw === 'string' ? raw : JSON.stringify(raw ?? ''));
+    if (parsed) {
+      return { ok: true, provider: 'workers-ai', model: WORKERS_AI_MODEL, ...parsed };
+    }
+    return { ok: false, failure: Failure.malformed };
+  } catch (error) {
+    console.log(`workers-ai -> ${error?.message}`);
+    if (error?.message === 'timeout') return { ok: false, failure: Failure.timeout };
+    // Out of daily allowance, most likely. Asking again at once will not help.
+    rest(WORKERS_AI_MODEL);
+    return { ok: false, failure: Failure.server };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Tries each configured provider in order and returns the first usable reply.
  *
- * A provider whose key is missing is skipped rather than failed, so the Worker
- * runs correctly with only one secret configured.
+ * A provider that is not configured is skipped rather than failed, so the Worker
+ * runs correctly with only one of them.
  */
 export async function complete(env, messages) {
-  const order = String(env.PROVIDER_ORDER || 'groq,gemini')
+  const deadline = Date.now() + DEADLINE_MS;
+  const order = String(env.PROVIDER_ORDER || 'groq,gemini,workers-ai')
     .split(',')
     .map((name) => name.trim().toLowerCase())
     .filter(Boolean);
@@ -247,29 +358,29 @@ export async function complete(env, messages) {
   let worst = null;
 
   for (const provider of order) {
-    if (provider === 'groq') {
-      if (!env.GROQ_API_KEY) continue;
-      let models = GROQ_PREFERRED;
-      let result = await callGroq(env.GROQ_API_KEY, messages, models);
+    let result = null;
+
+    if (provider === 'groq' && env.GROQ_API_KEY) {
+      result = await callGroq(env.GROQ_API_KEY, messages, GROQ_PREFERRED, deadline);
       // Every slug we knew about is gone: ask what the account actually serves
       // now, so a retirement does not take chat down until the next deploy.
       if (!result.ok && result.failure === Failure.modelMissing) {
         const live = await groqModels(env.GROQ_API_KEY);
         if (live.length) {
           console.log(`groq rediscovered: ${live.slice(0, 3).join(', ')}`);
-          result = await callGroq(env.GROQ_API_KEY, messages, live);
+          result = await callGroq(env.GROQ_API_KEY, messages, live.slice(0, 3), deadline);
         }
       }
-      if (result.ok) return result;
-      worst = worst || result.failure;
+    }
+    if (provider === 'gemini' && env.GEMINI_API_KEY) {
+      result = await callGemini(env.GEMINI_API_KEY, messages, deadline);
+    }
+    if (provider === 'workers-ai' && env.AI) {
+      result = await callWorkersAi(env.AI, messages, deadline);
     }
 
-    if (provider === 'gemini') {
-      if (!env.GEMINI_API_KEY) continue;
-      const result = await callGemini(env.GEMINI_API_KEY, messages);
-      if (result.ok) return result;
-      worst = worst || result.failure;
-    }
+    if (result?.ok) return result;
+    if (result) worst = worst || result.failure;
   }
 
   return { ok: false, failure: worst || Failure.server };

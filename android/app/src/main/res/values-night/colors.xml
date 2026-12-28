@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand">#006A5E</color>
+    <color name="canvas">#0D1211</color>
+    <color name="mark">#EDF3F1</color>
+    <color name="mark_bars">#4FD1B8</color>
+</resources>

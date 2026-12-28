@@ -11,9 +11,7 @@ package com.hariverse.hledger.detection
  *
  * Entries marked VERIFIED were confirmed present on a real device. The rest are
  * published package ids for apps that were not installed there. A wrong id is
- * harmless — it simply never matches — but it also never helps, which is why
- * [CaptureStore.recordSkip] names every source it passes over: the list is meant
- * to grow from evidence, not from guesses.
+ * harmless: it simply never matches.
  */
 object TransactionSources {
 
@@ -53,12 +51,11 @@ object TransactionSources {
         "in.lazypay.android",
         "com.onecard.android",
         "com.fampay.in",
-        // slice was reported as the source of a missed payment but was not
-        // installed on the test device, so its id could not be confirmed. Both
-        // published forms are listed; the skip log will name the real one the
-        // first time slice posts an alert.
-        "com.sliceit.android",
-        "in.slice.android",
+        // slice ships under its parent company's id, not either of the two forms
+        // its listing suggests. Confirmed on a device with it
+        // installed: the launcher activity is com.slice.android.main.SingleActivity
+        // under indwin.c3.shareapp. The two guesses that were here matched nothing.
+        "indwin.c3.shareapp",         // slice — VERIFIED
 
         // ── Bank apps ──
         "com.axis.mobile",                  // Axis Mobile — VERIFIED

@@ -29,7 +29,9 @@ class Task {
   /// Whether this task is overdue.
   bool get isOverdue {
     if (dueDate == null || completed) return false;
-    return dueDate!.isBefore(DateTime.now());
+    // Due dates are whole days: a task due today is not late until tomorrow.
+    final due = dueDate!;
+    return DateTime(due.year, due.month, due.day + 1).isBefore(DateTime.now());
   }
 
   /// Stable id for this task's reminder notification.
@@ -85,12 +87,15 @@ class Task {
           ? DateTime.tryParse(json['due_date'].toString())
           : null,
       priority: json['priority'] as String? ?? 'medium',
-      completed: json['completed'] as bool? ?? json['is_completed'] as bool? ?? false,
+      completed:
+          json['completed'] as bool? ?? json['is_completed'] as bool? ?? false,
       reminder: json['reminder'] as bool? ?? false,
       reminderTime: json['reminder_time'] != null
           ? DateTime.tryParse(json['reminder_time'].toString())
           : null,
-      createdAt: DateTime.tryParse(json['created_at']?.toString() ?? '') ?? DateTime.now(),
+      createdAt:
+          DateTime.tryParse(json['created_at']?.toString() ?? '') ??
+          DateTime.now(),
     );
   }
 

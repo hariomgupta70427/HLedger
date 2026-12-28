@@ -69,7 +69,6 @@ Two failure modes worth recognising:
 ```bash
 cd backend/hledger-ai-worker
 npx wrangler login
-npx wrangler kv namespace create RATE_LIMIT   # paste the id into wrangler.toml
 npx wrangler secret put GROQ_API_KEY
 npx wrangler secret put GEMINI_API_KEY        # optional fallback provider
 npx wrangler deploy
@@ -84,7 +83,7 @@ live catalogue when the ones it knows stop resolving, and falls back to Gemini f
 rate limits, outages and timeouts.
 
 Details, including how the Firebase ID token authenticates the app to the Worker:
-[backend/hledger-ai-worker/README.md](backend/hledger-ai-worker/README.md).
+[backend/hledger-ai-worker/README.md](../backend/hledger-ai-worker/README.md).
 
 ## 4. Run
 
@@ -96,8 +95,8 @@ flutter run --dart-define-from-file=dart_defines.json
 ## 5. Release build
 
 ```bash
-flutter build appbundle --release \
-  --dart-define=AI_PROXY_URL=https://your-worker.workers.dev
+flutter clean
+flutter build appbundle --release --dart-define-from-file=dart_defines.json
 ```
 
 Signing reads `android/key.properties`:
@@ -116,7 +115,7 @@ already-published app.
 
 ## Troubleshooting
 
-**"AI chat is configured nahi hai is build mein"** — `AI_PROXY_URL` was empty at
+**Chat says it is not set up in this build** — `AI_PROXY_URL` was empty at
 build time. Pass `--dart-define-from-file=dart_defines.json`.
 
 **Chat returns a service error** — check `/health`. If a provider reads `false`,
@@ -128,6 +127,7 @@ you must be signed in. Sign out and back in.
 **Build fails with a missing `google-services.json`** — the google-services Gradle
 plugin hard-fails without it. See step 2.
 
-**Detection finds nothing** — both sources are opt-in from the Review Inbox, and
-notification access has to be granted in Android Settings. Cash is never
+**Detection finds nothing** — both sources are opt-in under Settings,
+Payment detection. SMS is one pop-up; notification access is a switch in Android
+Settings. Cash is never
 detectable, and some apps word alerts in ways the parser cannot read.

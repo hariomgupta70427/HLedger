@@ -8,19 +8,23 @@
  * would have the same problem as the keys.
  *
  * POST /chat   Authorization: Bearer <firebase id token>
- *   { message: string, history?: [{role, content}], now?: ISO-8601 local }
- *   -> 200 { action, reply, data, provider, model }
+ *   { message: string, history?: [{role, content}], now?: ISO-8601 local, v?: 2 }
+ *   -> 200 { action, reply, lang, data, items, ask, provider, model }
  *   -> 4xx/5xx { error, message }
  *
- * GET /health -> 200 { ok, providers: { groq, gemini } }   (no secrets echoed)
+ * GET /health -> 200 { ok, providers: {...} }   (no secrets echoed)
  */
 
 import { verifyFirebaseIdToken, AuthError } from './auth.js';
 import { complete, Failure } from './providers.js';
-import { SYSTEM_PROMPT } from './prompt.js';
+import { SYSTEM_PROMPT, inTheirScript, languageHint } from './prompt.js';
+import { UserQuota, takeTurn } from './quota.js';
+
+export { UserQuota };
 
 const MAX_MESSAGE_CHARS = 1000;
-const MAX_HISTORY_TURNS = 10;
+const MAX_HISTORY_TURNS = 8;
+const MAX_BODY_BYTES = 32768;
 
 /** Client-facing messages. Provider text is never forwarded verbatim. */
 const MESSAGES = {
@@ -48,18 +52,18 @@ const DELETE_ACCOUNT_PAGE = `<!doctype html>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Delete your HLedger account</title>
 <style>
-:root{color-scheme:dark light}
-body{margin:0;padding:2.5rem 1.25rem;background:#0A0A0F;color:#fff;
+:root{color-scheme:light}
+body{margin:0;padding:2.5rem 1.25rem;background:#F2F5F4;color:#0E1B19;
 font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 main{max-width:38rem;margin:0 auto}
 h1{font-size:1.6rem;margin:0 0 .35rem}
 h2{font-size:1.1rem;margin:2rem 0 .5rem}
-p,li{color:#c9c9d4}
-a{color:#8B85FF}
+p,li{color:#3E4C49}
+a{color:#006A5E}
 ol{padding-left:1.25rem}
-.card{background:#13131A;border:1px solid #1E1E2E;border-radius:14px;
+.card{background:#fff;border-radius:22px 22px 22px 4px;
 padding:1.1rem 1.25rem;margin:1.25rem 0}
-.muted{color:#8B8FA8;font-size:.9rem}
+.muted{color:#566561;font-size:.9rem}
 </style></head><body><main>
 <h1>Delete your HLedger account</h1>
 <p class="muted">HLedger — <code>com.hariverse.hledger</code></p>
@@ -68,7 +72,7 @@ padding:1.1rem 1.25rem;margin:1.25rem 0}
 <div class="card"><ol>
 <li>Open HLedger and sign in.</li>
 <li>Tap the <strong>settings icon</strong> at the top right of the Home tab.</li>
-<li>Choose <strong>Account</strong>.</li>
+<li>On older versions, choose <strong>Account</strong>.</li>
 <li>Tap <strong>Delete my account</strong> and confirm.</li>
 </ol></div>
 <p>Deletion is immediate and permanent. No waiting period, and no way to
@@ -93,7 +97,7 @@ and no analytics profile. Raw SMS and notification text were never uploaded in
 the first place — they are processed only on your device.</p>
 
 <h2>Privacy policy</h2>
-<p><a href="https://hledger-privacy-policy.guptahariom049.workers.dev/">Read the
+<p><a href="https://hledger.guptahariom049.workers.dev/privacy/">Read the
 HLedger privacy policy</a>.</p>
 </main></body></html>`;
 
@@ -110,46 +114,6 @@ function json(body, status = 200) {
 
 function fail(code, message, status) {
   return json({ error: code, message }, status);
-}
-
-/**
- * Per-user request budget.
- *
- * KV is eventually consistent, so this is a bound rather than a hard gate — the
- * point is that a public endpoint cannot be turned into an unlimited AI proxy,
- * not that the 16th request in a minute is impossible. Two windows, because a
- * per-minute cap alone still allows a very expensive day.
- */
-async function withinBudget(env, uid) {
-  if (!env.RATE_LIMIT) {
-    console.log('RATE_LIMIT KV not bound — abuse protection disabled');
-    return true;
-  }
-
-  const perMinute = Number(env.RATE_MAX_PER_MINUTE || 12);
-  const perDay = Number(env.RATE_MAX_PER_DAY || 300);
-  const nowSeconds = Math.floor(Date.now() / 1000);
-
-  const windows = [
-    { key: `rl:m:${uid}:${Math.floor(nowSeconds / 60)}`, limit: perMinute, ttl: 120 },
-    { key: `rl:d:${uid}:${Math.floor(nowSeconds / 86400)}`, limit: perDay, ttl: 172800 },
-  ];
-
-  for (const window of windows) {
-    const used = Number((await env.RATE_LIMIT.get(window.key)) || 0);
-    if (used >= window.limit) return false;
-  }
-  // Incremented only once the request is allowed through.
-  await Promise.all(
-    windows.map((window) =>
-      env.RATE_LIMIT.get(window.key).then((value) =>
-        env.RATE_LIMIT.put(window.key, String(Number(value || 0) + 1), {
-          expirationTtl: window.ttl,
-        }),
-      ),
-    ),
-  );
-  return true;
 }
 
 /** Trims and bounds whatever the client sent. */
@@ -181,10 +145,34 @@ function buildMessages(body) {
     'Resolve all relative dates/times against this.';
 
   return [
-    { role: 'system', content: `${SYSTEM_PROMPT}\n${dateContext}` },
+    { role: 'system', content: `${SYSTEM_PROMPT}\n${dateContext}\n${languageHint(message)}` },
     ...turns,
     { role: 'user', content: message },
   ];
+}
+
+/**
+ * Apps from before version 2 know one action for questions and print the month's
+ * totals for it. They stay installed for years, so they keep getting it.
+ */
+function shapeFor(body, result) {
+  const { action, reply, data, provider, model } = result;
+  if (Number(body.v) >= 2) {
+    return { action, reply, lang: result.lang, data, items: result.items, ask: result.ask, provider, model };
+  }
+  // They can hold one payment. Promising the rest would lose them.
+  const first = result.items?.length > 1 ? result.items[0] : null;
+  const said = first
+    ? `Ek baar mein ek: pehle ${first.amount} rupaye, ${first.description || first.category || 'Other'}. Save karke agla batao.`
+    : reply;
+  return {
+    action: action === 'ASK_LEDGER' ? 'GET_BALANCE' : action,
+    // They would show the placeholder as it is.
+    reply: said.replace(/\s*,?\s*\{name\}/g, ''),
+    data,
+    provider,
+    model,
+  };
 }
 
 export default {
@@ -211,8 +199,9 @@ export default {
         providers: {
           groq: Boolean(env.GROQ_API_KEY),
           gemini: Boolean(env.GEMINI_API_KEY),
+          workersAi: Boolean(env.AI),
         },
-        rateLimiting: Boolean(env.RATE_LIMIT),
+        rateLimiting: Boolean(env.USER_QUOTA),
       });
     }
 
@@ -235,13 +224,11 @@ export default {
       return fail('unauthenticated', 'Could not verify your session.', 401);
     }
 
-    if (!(await withinBudget(env, uid))) {
-      return fail('rate_limited', MESSAGES[Failure.rateLimited], 429);
-    }
-
     let body;
     try {
-      body = await request.json();
+      const text = await request.text();
+      if (text.length > MAX_BODY_BYTES) return fail('too_large', 'Message too long.', 413);
+      body = JSON.parse(text);
     } catch {
       return fail('bad_request', 'Body must be JSON.', 400);
     }
@@ -249,9 +236,20 @@ export default {
     const messages = buildMessages(body);
     if (!messages) return fail('bad_request', 'A non-empty message is required.', 400);
 
+    const turn = await takeTurn(env, uid);
+    if (turn !== 'ok') {
+      return fail(
+        turn === 'day' ? 'daily_limit' : 'slow_down',
+        turn === 'day'
+          ? 'Aaj ki baat-cheet poori ho gayi. Kal phir milte hain; entries abhi bhi add kar sakte ho.'
+          : 'Ek saans le lete hain. Ek minute baad phir bolo.',
+        429,
+      );
+    }
+
     const result = await complete(env, messages);
     if (!result.ok) {
-      console.log(`chat failed for ${uid}: ${result.failure}`);
+      console.log(`chat failed: ${result.failure}`);
       return fail(
         result.failure,
         MESSAGES[result.failure] || MESSAGES[Failure.server],
@@ -259,12 +257,11 @@ export default {
       );
     }
 
-    return json({
-      action: result.action,
-      reply: result.reply,
-      data: result.data,
-      provider: result.provider,
-      model: result.model,
-    });
+    if (/^ADD_/.test(result.action) && !inTheirScript(messages.at(-1).content, result.reply)) {
+      result.reply = result.lang === 'en'
+        ? 'Noted. Take a look, then save it.'
+        : 'Likh liya. Ek nazar dekh lo, phir save kar dena.';
+    }
+    return json(shapeFor(body, result));
   },
 };

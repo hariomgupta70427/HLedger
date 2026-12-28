@@ -3,120 +3,63 @@ package com.hariverse.hledger.widget
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
-import androidx.glance.GlanceTheme
+import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.currentState
-import androidx.glance.layout.*
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Row
+import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.padding
+import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
+import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
-import androidx.glance.unit.ColorProvider
-import androidx.glance.action.actionStartActivity
-import androidx.glance.action.clickable
-import androidx.glance.appwidget.cornerRadius
 import es.antonborri.home_widget.HomeWidgetGlanceState
 import es.antonborri.home_widget.HomeWidgetGlanceStateDefinition
-import com.hariverse.hledger.MainActivity
 
+/**
+ * Two shortcuts: log a payment, or note a task. The class keeps its first name
+ * because renaming it would remove the widget from every home screen it is on.
+ */
 class QuickNoteWidget : GlanceAppWidget() {
 
     override val stateDefinition = HomeWidgetGlanceStateDefinition()
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        provideContent {
-            GlanceTheme {
-                QuickNoteWidgetContent(context, currentState())
-            }
-        }
+        provideContent { Content(context, currentState()) }
     }
 
     @Composable
-    private fun QuickNoteWidgetContent(context: Context, state: HomeWidgetGlanceState) {
-        val prefs = state.preferences
-        val recentNote = prefs.getString("recent_note", "") ?: ""
-        val noteCount = prefs.getString("note_count", "0") ?: "0"
-
-        val bgColor = ColorProvider(android.graphics.Color.parseColor("#13131A"))
-        val surfaceColor = ColorProvider(android.graphics.Color.parseColor("#1C1C26"))
-        val accentColor = ColorProvider(android.graphics.Color.parseColor("#6C63FF"))
-        val yellowColor = ColorProvider(android.graphics.Color.parseColor("#F59E0B"))
-        val textPrimary = ColorProvider(android.graphics.Color.parseColor("#FFFFFF"))
-        val textSecondary = ColorProvider(android.graphics.Color.parseColor("#8B8FA8"))
-
-        Column(
+    private fun Content(context: Context, state: HomeWidgetGlanceState) {
+        val ink = Ink(state.preferences)
+        Row(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .background(bgColor)
-                .cornerRadius(20.dp)
-                .padding(14.dp)
-                .clickable(actionStartActivity<MainActivity>()),
+                .background(ink.canvas)
+                .cornerRadius(34.dp)
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Header
-            Row(
-                modifier = GlanceModifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "📝 Quick Note",
-                    style = TextStyle(
-                        color = yellowColor,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                )
-                Spacer(modifier = GlanceModifier.defaultWeight())
-                Text(
-                    text = "$noteCount notes",
-                    style = TextStyle(
-                        color = textSecondary,
-                        fontSize = 10.sp,
-                    ),
-                )
-            }
-
-            Spacer(modifier = GlanceModifier.height(10.dp))
-
-            // Tap prompt
-            Row(
-                modifier = GlanceModifier
-                    .fillMaxWidth()
-                    .background(surfaceColor)
-                    .cornerRadius(12.dp)
-                    .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "✏️",
-                    style = TextStyle(fontSize = 16.sp),
-                )
-                Spacer(modifier = GlanceModifier.width(8.dp))
-                Column(modifier = GlanceModifier.defaultWeight()) {
-                    Text(
-                        text = "Tap to add a quick note",
-                        style = TextStyle(
-                            color = accentColor,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                    )
-                    if (recentNote.isNotEmpty()) {
-                        Spacer(modifier = GlanceModifier.height(4.dp))
-                        Text(
-                            text = "Last: $recentNote",
-                            style = TextStyle(
-                                color = textSecondary,
-                                fontSize = 10.sp,
-                            ),
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
+            Text(
+                "Add spend",
+                GlanceModifier.defaultWeight().pill(ink.accent).clickable(openApp(context, "add")),
+                TextStyle(color = ink.onAccent, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
+                maxLines = 1,
+            )
+            Spacer(GlanceModifier.width(8.dp))
+            Text(
+                "Add task",
+                GlanceModifier.defaultWeight().pill(ink.raised).clickable(openApp(context, "task")),
+                TextStyle(color = ink.primary, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
+                maxLines = 1,
+            )
         }
     }
 }

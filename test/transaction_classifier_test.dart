@@ -41,24 +41,51 @@ void main() {
         sender: 'VM-HDFCBK',
       );
 
-      expect(TransactionClassifier.classify(parsed).category,
-          isNot('Transport'));
+      expect(
+        TransactionClassifier.classify(parsed).category,
+        isNot('Transport'),
+      );
     });
 
-    test('unlabelled income is treated as a transfer in', () {
+    test('only a stated salary is filed as work', () {
+      final salary = _parse(
+        'Rs.62,000.00 credited to A/c XX1234 on 28-12-26 by '
+        'NEFT-SALARY-ACME CORP. Avl bal Rs 71,240.50 -HDFC Bank',
+        sender: 'VM-HDFCBK-S',
+      );
+      expect(TransactionClassifier.classify(salary).category, 'Work');
+      expect(salary.displayLabel, 'ACME CORP');
+      final friend = _parse('Received Rs.2,500 from Ananya Rao');
+      expect(TransactionClassifier.classify(friend).category, 'Other');
+    });
+
+    test('cash from an ATM is named as cash', () {
+      final parsed = _parse(
+        'Rs.2000 withdrawn from Kotak Bank A/c X4321 via ATM on 28-Dec-26. '
+        'Avl Bal Rs.8,100',
+        sender: 'AX-KOTAKB-S',
+      );
+      expect(parsed.displayLabel, 'Cash withdrawal');
+    });
+
+    test('unlabelled income is left for the user to place', () {
       final parsed = _parse(
         'Rs.25000 credited to A/c XX1234 on 20-08-26.',
         sender: 'VM-HDFCBK',
       );
 
       final result = TransactionClassifier.classify(parsed);
-      expect(result.category, 'Work');
-      expect(TransactionClassifier.isHighConfidence(result.confidence), isFalse);
+      expect(result.category, 'Other');
+      expect(
+        TransactionClassifier.isHighConfidence(result.confidence),
+        isFalse,
+      );
     });
   });
 
   group('sender trust', () {
-    const swiggySms = 'Rs.450 debited from A/c XX1234 on 20-08-26. '
+    const swiggySms =
+        'Rs.450 debited from A/c XX1234 on 20-08-26. '
         'Avl bal Rs.5000. Info: SWIGGY. HDFC Bank';
 
     test('a recognised sender keeps the entry one tap from the ledger', () {
@@ -92,8 +119,10 @@ void main() {
         sender: 'VM-HDFCBK',
       );
 
-      final pending =
-          TransactionClassifier.toPendingTransaction(parsed, userId: 'u1');
+      final pending = TransactionClassifier.toPendingTransaction(
+        parsed,
+        userId: 'u1',
+      );
 
       expect(parsed.dedupeKey, 'ref:123456789012');
       expect(pending.detectionKey, parsed.dedupeKey);
@@ -110,10 +139,16 @@ void main() {
       );
 
       expect(
-        TransactionClassifier.toPendingTransaction(first, userId: 'u1')
-            .detectionKey,
-        isNot(TransactionClassifier.toPendingTransaction(second, userId: 'u1')
-            .detectionKey),
+        TransactionClassifier.toPendingTransaction(
+          first,
+          userId: 'u1',
+        ).detectionKey,
+        isNot(
+          TransactionClassifier.toPendingTransaction(
+            second,
+            userId: 'u1',
+          ).detectionKey,
+        ),
       );
     });
 
@@ -123,23 +158,32 @@ void main() {
         sender: 'VM-HDFCBK',
       );
 
-      final pending =
-          TransactionClassifier.toPendingTransaction(parsed, userId: 'u1');
+      final pending = TransactionClassifier.toPendingTransaction(
+        parsed,
+        userId: 'u1',
+      );
 
-      expect(pending.description, parsed.displayLabel);
-      expect(pending.person, parsed.displayLabel);
-      expect(pending.displayLabel, 'SWIGGY');
+      expect(
+        pending.description,
+        TransactionClassifier.prettify(parsed.displayLabel),
+      );
+      expect(pending.person, pending.description);
+      expect(pending.displayLabel, 'Swiggy');
     });
 
     test('arrives pending, auto-detected, and typed by direction', () {
       final debit = TransactionClassifier.toPendingTransaction(
-        _parse('Rs.450 debited from A/c XX1234 on 20-08-26.',
-            sender: 'VM-HDFCBK'),
+        _parse(
+          'Rs.450 debited from A/c XX1234 on 20-08-26.',
+          sender: 'VM-HDFCBK',
+        ),
         userId: 'u1',
       );
       final credit = TransactionClassifier.toPendingTransaction(
-        _parse('Rs.450 credited to A/c XX1234 on 20-08-26.',
-            sender: 'VM-HDFCBK'),
+        _parse(
+          'Rs.450 credited to A/c XX1234 on 20-08-26.',
+          sender: 'VM-HDFCBK',
+        ),
         userId: 'u1',
       );
 

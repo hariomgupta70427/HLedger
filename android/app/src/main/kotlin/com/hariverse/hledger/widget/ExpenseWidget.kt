@@ -3,197 +3,96 @@ package com.hariverse.hledger.widget
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
-import androidx.glance.GlanceTheme
+import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.LinearProgressIndicator
+import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.currentState
-import androidx.glance.layout.*
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Column
+import androidx.glance.layout.Row
+import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.height
+import androidx.glance.layout.padding
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
-import androidx.glance.unit.ColorProvider
-import androidx.glance.action.actionStartActivity
-import androidx.glance.action.clickable
-import androidx.glance.appwidget.cornerRadius
-import androidx.glance.ImageProvider
-import androidx.glance.Image
-import androidx.glance.ColorFilter
 import es.antonborri.home_widget.HomeWidgetGlanceState
 import es.antonborri.home_widget.HomeWidgetGlanceStateDefinition
-import com.hariverse.hledger.MainActivity
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
+/** What is left to spend today, and a way to log a payment. */
 class ExpenseWidget : GlanceAppWidget() {
 
     override val stateDefinition = HomeWidgetGlanceStateDefinition()
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        provideContent {
-            GlanceTheme {
-                ExpenseWidgetContent(context, currentState())
-            }
-        }
+        provideContent { Content(context, currentState()) }
     }
 
     @Composable
-    private fun ExpenseWidgetContent(context: Context, state: HomeWidgetGlanceState) {
+    private fun Content(context: Context, state: HomeWidgetGlanceState) {
         val prefs = state.preferences
-        val todaySpend = prefs.getString("today_spend", "₹0") ?: "₹0"
-        val monthSpend = prefs.getString("month_spend", "₹0") ?: "₹0"
-        val monthIncome = prefs.getString("month_income", "₹0") ?: "₹0"
-        val lastTxn1 = prefs.getString("last_txn_1", "") ?: ""
-        val lastTxn2 = prefs.getString("last_txn_2", "") ?: ""
-        val lastTxn3 = prefs.getString("last_txn_3", "") ?: ""
+        fun read(key: String) = prefs.getString(key, null).orEmpty()
 
-        val bgColor = ColorProvider(android.graphics.Color.parseColor("#13131A"))
-        val surfaceColor = ColorProvider(android.graphics.Color.parseColor("#1C1C26"))
-        val accentColor = ColorProvider(android.graphics.Color.parseColor("#6C63FF"))
-        val greenColor = ColorProvider(android.graphics.Color.parseColor("#00D68F"))
-        val redColor = ColorProvider(android.graphics.Color.parseColor("#FF4757"))
-        val textPrimary = ColorProvider(android.graphics.Color.parseColor("#FFFFFF"))
-        val textSecondary = ColorProvider(android.graphics.Color.parseColor("#8B8FA8"))
+        // The app writes these figures. After midnight, until it runs again,
+        // they describe yesterday and must not be shown as today's.
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val fresh = read("as_of") == today
+        val sameMonth = read("as_of").take(7) == today.take(7)
+        val (caption, figure) = when {
+            !fresh -> "Today" to "Tap to update"
+            else -> read("lead_caption").ifEmpty { "Spent today" } to
+                read("lead_figure").ifEmpty { "₹0" }
+        }
+        val level = read("lead_level").toFloatOrNull()
+        val ink = Ink(prefs)
 
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .background(bgColor)
-                .cornerRadius(20.dp)
-                .padding(16.dp)
-                .clickable(actionStartActivity<MainActivity>()),
+                .background(ink.canvas)
+                .cornerRadius(26.dp)
+                .padding(18.dp)
+                .clickable(openApp(context, "home")),
         ) {
-            // Header
-            Row(
-                modifier = GlanceModifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(GlanceModifier.defaultWeight()) {
+                    Note(caption, ink.quiet)
+                    Figure(figure, if (fresh) 32 else 20, ink.primary)
+                }
                 Text(
-                    text = "💰 HLedger",
-                    style = TextStyle(
-                        color = accentColor,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                )
-                Spacer(modifier = GlanceModifier.defaultWeight())
-                Text(
-                    text = "Today",
-                    style = TextStyle(
-                        color = textSecondary,
-                        fontSize = 11.sp,
-                    ),
+                    "Add",
+                    GlanceModifier.pill(ink.accent).clickable(openApp(context, "add")),
+                    TextStyle(color = ink.onAccent, fontWeight = FontWeight.Bold),
                 )
             }
-
-            Spacer(modifier = GlanceModifier.height(12.dp))
-
-            // Stats Row
-            Row(
-                modifier = GlanceModifier.fillMaxWidth(),
-            ) {
-                // Today's Spend
-                Column(
-                    modifier = GlanceModifier
-                        .defaultWeight()
-                        .background(surfaceColor)
-                        .cornerRadius(12.dp)
-                        .padding(10.dp),
-                ) {
-                    Text(
-                        text = "Spent Today",
-                        style = TextStyle(color = textSecondary, fontSize = 10.sp),
-                    )
-                    Spacer(modifier = GlanceModifier.height(4.dp))
-                    Text(
-                        text = todaySpend,
-                        style = TextStyle(
-                            color = redColor,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                    )
-                }
-
-                Spacer(modifier = GlanceModifier.width(8.dp))
-
-                // Month Income
-                Column(
-                    modifier = GlanceModifier
-                        .defaultWeight()
-                        .background(surfaceColor)
-                        .cornerRadius(12.dp)
-                        .padding(10.dp),
-                ) {
-                    Text(
-                        text = "Month Income",
-                        style = TextStyle(color = textSecondary, fontSize = 10.sp),
-                    )
-                    Spacer(modifier = GlanceModifier.height(4.dp))
-                    Text(
-                        text = monthIncome,
-                        style = TextStyle(
-                            color = greenColor,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                    )
-                }
+            Spacer(GlanceModifier.defaultWeight())
+            if (fresh && level != null && level > 0f) {
+                LinearProgressIndicator(
+                    progress = level,
+                    modifier = GlanceModifier.fillMaxWidth().height(8.dp).cornerRadius(4.dp),
+                    color = ink.accent,
+                    backgroundColor = ink.raised,
+                )
+                Spacer(GlanceModifier.defaultWeight())
             }
-
-            Spacer(modifier = GlanceModifier.height(10.dp))
-
-            // Month total
-            Row(
-                modifier = GlanceModifier
-                    .fillMaxWidth()
-                    .background(surfaceColor)
-                    .cornerRadius(12.dp)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Month Expense",
-                    style = TextStyle(color = textSecondary, fontSize = 11.sp),
-                )
-                Spacer(modifier = GlanceModifier.defaultWeight())
-                Text(
-                    text = monthSpend,
-                    style = TextStyle(
-                        color = textPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                )
-            }
-
-            // Recent transactions
-            if (lastTxn1.isNotEmpty()) {
-                Spacer(modifier = GlanceModifier.height(8.dp))
-                Text(
-                    text = "Recent",
-                    style = TextStyle(color = textSecondary, fontSize = 10.sp),
-                )
-                Spacer(modifier = GlanceModifier.height(4.dp))
-                Text(
-                    text = lastTxn1,
-                    style = TextStyle(color = textPrimary, fontSize = 11.sp),
-                    maxLines = 1,
-                )
-                if (lastTxn2.isNotEmpty()) {
-                    Text(
-                        text = lastTxn2,
-                        style = TextStyle(color = textPrimary, fontSize = 11.sp),
-                        maxLines = 1,
-                    )
+            Row(GlanceModifier.fillMaxWidth()) {
+                Column(GlanceModifier.defaultWeight()) {
+                    Note("This month", ink.quiet)
+                    Figure(if (sameMonth) read("month_spend").ifEmpty { "₹0" } else "–", 16, ink.primary)
                 }
-                if (lastTxn3.isNotEmpty()) {
-                    Text(
-                        text = lastTxn3,
-                        style = TextStyle(color = textPrimary, fontSize = 11.sp),
-                        maxLines = 1,
-                    )
+                Column(GlanceModifier.defaultWeight()) {
+                    Note("Received", ink.quiet)
+                    Figure(if (sameMonth) read("month_income").ifEmpty { "₹0" } else "–", 16, ink.primary)
                 }
             }
         }

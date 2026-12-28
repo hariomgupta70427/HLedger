@@ -13,6 +13,7 @@ class Money {
   Money._();
 
   static final NumberFormat _grouped = NumberFormat.decimalPattern('en_IN');
+  static final NumberFormat _paise = NumberFormat('#,##,##0.00', 'en_IN');
   static final NumberFormat _oneDecimal = NumberFormat('#,##0.#', 'en_IN');
 
   /// `₹12,50,000` — whole rupees. Paise are noise at dashboard scale.
@@ -20,6 +21,14 @@ class Money {
     final rounded = amount.abs().round();
     final sign = amount < 0 && rounded != 0 ? '-' : '';
     return '$sign₹${_grouped.format(rounded)}';
+  }
+
+  /// `₹1,234.56`, or `₹1,234` when there are no paise — for a single entry,
+  /// where the user is checking the figure against a bank statement.
+  static String exact(num amount) {
+    final paise = (amount.abs() * 100).round();
+    if (paise % 100 == 0) return rupees(amount);
+    return '${amount < 0 ? '-' : ''}₹${_paise.format(paise / 100)}';
   }
 
   /// `+₹4,500` / `-₹4,500` — for figures whose direction is the point.
@@ -36,7 +45,8 @@ class Money {
     final value = amount.abs();
     final sign = amount < 0 && value.round() != 0 ? '-' : '';
 
-    if (value >= 10000000) return '$sign₹${_oneDecimal.format(value / 10000000)}Cr';
+    if (value >= 10000000)
+      return '$sign₹${_oneDecimal.format(value / 10000000)}Cr';
     if (value >= 100000) return '$sign₹${_oneDecimal.format(value / 100000)}L';
     if (value >= 10000) return '$sign₹${_oneDecimal.format(value / 1000)}K';
     return '$sign₹${_grouped.format(value.round())}';

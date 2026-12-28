@@ -7,6 +7,7 @@
     android:minResizeHeight="80dp"
     android:resizeMode="horizontal|vertical"
     android:updatePeriodMillis="1800000"
-    android:description="@string/app_name"
+    android:description="@string/widget_expense"
+    android:previewImage="@drawable/widget_preview_today"
     android:widgetCategory="home_screen">
 </appwidget-provider>

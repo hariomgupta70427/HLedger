@@ -5,197 +5,231 @@ import android.content.SharedPreferences
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
 
-/** One captured alert, exactly as the posting app worded it. */
+enum class CaptureSource(val wire: String) {
+    NOTIFICATION("notification"),
+    SMS("sms"),
+    SELF_TEST("test"),
+}
+
+/** One captured alert, exactly as its sender worded it. */
 data class Capture(
-    val key: String,
-    val packageName: String,
+    val source: CaptureSource,
+    /** Package name for a notification, sender header for an SMS. */
+    val origin: String,
     val postedAt: Long,
     val title: String,
     val body: String,
 )
 
 /**
- * Disk-backed queue of captured transaction alerts.
+ * Disk-backed queue of captured alerts.
  *
- * Written from [NotificationCaptureService], which routinely runs with no
- * Flutter engine attached and can be killed between any two notifications. So
- * every write is committed synchronously, to this class's own preferences file,
- * using nothing but Android APIs.
- *
- * Records leave the queue only once Dart confirms it has stored them. A drain
- * that cleared on read would lose the whole queue whenever the app died
- * mid-processing — or whenever nobody had signed in yet, which is exactly when
- * captures pile up.
+ * Written by components that routinely run with no Flutter engine and can be
+ * killed between any two alerts, so every write is committed synchronously.
+ * Records leave only once Dart confirms it stored them; clearing on read would
+ * lose the queue whenever the app died mid-way, or nobody had signed in yet.
  */
 object CaptureStore {
     private const val FILE = "hledger_notification_capture"
     private const val KEY_QUEUE = "queue"
-    private const val KEY_SKIPPED = "skipped_sources"
-    private const val MAX_QUEUE = 200
-    private const val MAX_SKIPPED = 80
+    private const val KEY_SEEN = "seen"
+    private const val KEY_DECISIONS = "decisions"
+    private const val KEY_LAST = "last_capture_at"
+    private const val KEY_SETTLED = "settled"
+    private const val KEY_SIGNED_IN = "signed_in"
+
+    /** App names that earlier versions noted. No longer kept. */
+    private const val KEY_LEGACY_SKIPPED = "skipped_sources"
+    private const val MAX_QUEUE = 300
+    private const val MAX_SEEN = 300
     private const val TAG = "HLedgerCapture"
 
-    private val lock = Any()
+    /** An app updating its own notification re-posts the same words within this. */
+    private const val REPOST_WINDOW_MS = 2 * 60 * 1000L
 
-    /** Sources already reported this process, so a chatty app logs once. */
-    private val reported = mutableSetOf<String>()
+    /** A little over the longest gap at which two alerts count as one payment. */
+    private const val SETTLED_WINDOW_MS = 12 * 60 * 1000L
+
+    private val lock = Any()
 
     private fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    /** Appends [capture]; returns whether it was new. */
-    fun append(context: Context, capture: Capture): Boolean {
-        synchronized(lock) {
-            return try {
-                val queue = readQueue(context)
+    /** Queues [capture]; returns whether it was new. */
+    fun append(context: Context, capture: Capture): Boolean = synchronized(lock) {
+        try {
+            val store = prefs(context)
+            // Missing means an update from a version without this flag, where
+            // the user is most likely signed in.
+            if (!store.getBoolean(KEY_SIGNED_IN, true)) return false
+            val seen = array(store, KEY_SEEN)
+            val print = listOf(capture.origin, capture.title, capture.body)
+                .joinToString("\u0000").hashCode()
 
-                // Android re-posts a notification every time it updates, so
-                // identity has to include the text: an unchanged repost is not a
-                // new event.
-                val incoming = fingerprint(capture.key, capture.title, capture.body)
-                var duplicate = false
-                for (i in 0 until queue.length()) {
-                    val existing = queue.optJSONObject(i) ?: continue
-                    val seen = fingerprint(
-                        existing.optString("key"),
-                        existing.optString("title"),
-                        existing.optString("body"),
-                    )
-                    if (seen == incoming) {
-                        duplicate = true
-                        break
-                    }
-                }
-
-                if (duplicate) {
-                    false
-                } else {
-                    queue.put(
-                        JSONObject().apply {
-                            put("key", capture.key)
-                            put("package", capture.packageName)
-                            put("postedAt", capture.postedAt)
-                            put("title", capture.title)
-                            put("body", capture.body)
-                        }
-                    )
-                    while (queue.length() > MAX_QUEUE) queue.remove(0)
-                    prefs(context).edit().putString(KEY_QUEUE, queue.toString()).commit()
-                    Log.i(TAG, "Captured alert from ${capture.packageName}")
-                    true
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Capture write failed", e)
-                false
+            // Remembered beyond the queue's own lifetime: when the listener
+            // reconnects it re-reads notifications still on screen, most of
+            // which were captured and acknowledged long ago.
+            for (i in 0 until seen.length()) {
+                val entry = seen.optJSONArray(i) ?: continue
+                val gap = kotlin.math.abs(entry.optLong(1) - capture.postedAt)
+                if (entry.optInt(0) == print && gap < REPOST_WINDOW_MS) return false
             }
+            seen.put(JSONArray().put(print).put(capture.postedAt))
+            while (seen.length() > MAX_SEEN) seen.remove(0)
+
+            val queue = array(store, KEY_QUEUE)
+            queue.put(
+                JSONObject()
+                    .put("id", UUID.randomUUID().toString())
+                    .put("source", capture.source.wire)
+                    .put("origin", capture.origin)
+                    .put("postedAt", capture.postedAt)
+                    .put("title", capture.title)
+                    .put("body", capture.body)
+                    .put("alerted", false)
+            )
+            while (queue.length() > MAX_QUEUE) queue.remove(0)
+
+            store.edit()
+                .putString(KEY_QUEUE, queue.toString())
+                .putString(KEY_SEEN, seen.toString())
+                .putLong(KEY_LAST, System.currentTimeMillis())
+                .commit()
+        } catch (e: Exception) {
+            Log.e(TAG, "Capture write failed", e)
+            false
         }
     }
 
-    /** Everything currently queued. Does NOT remove — see [acknowledge]. */
-    fun drain(context: Context): List<Map<String, Any>> {
-        synchronized(lock) {
-            val out = mutableListOf<Map<String, Any>>()
-            try {
-                val queue = readQueue(context)
-                for (i in 0 until queue.length()) {
-                    val entry = queue.optJSONObject(i) ?: continue
-                    out.add(
-                        mapOf(
-                            "key" to entry.optString("key"),
-                            "package" to entry.optString("package"),
-                            "postedAt" to entry.optLong("postedAt"),
-                            "title" to entry.optString("title"),
-                            "body" to entry.optString("body"),
-                        )
-                    )
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Capture read failed", e)
-            }
-            return out
-        }
+    fun startSession(context: Context): Unit = synchronized(lock) {
+        prefs(context).edit()
+            .putBoolean(KEY_SIGNED_IN, true)
+            .remove(KEY_LEGACY_SKIPPED)
+            .commit()
     }
 
-    /** Drops exactly the records Dart has stored. */
-    fun acknowledge(context: Context, keys: Set<String>) {
-        if (keys.isEmpty()) return
-        synchronized(lock) {
-            try {
-                val queue = readQueue(context)
-                val kept = JSONArray()
-                for (i in 0 until queue.length()) {
-                    val entry = queue.optJSONObject(i) ?: continue
-                    if (entry.optString("key") !in keys) kept.put(entry)
-                }
-                prefs(context).edit().putString(KEY_QUEUE, kept.toString()).commit()
-                Log.i(TAG, "Acknowledged ${keys.size} capture(s), ${kept.length()} left")
-            } catch (e: Exception) {
-                Log.e(TAG, "Acknowledge failed", e)
-            }
+    /**
+     * Stops capture until someone signs in. With [erase], also drops what is
+     * waiting: it belongs to the account that just left, and would otherwise be
+     * filed under the next person to use this phone.
+     */
+    fun endSession(context: Context, erase: Boolean): Unit = synchronized(lock) {
+        val edit = prefs(context).edit().putBoolean(KEY_SIGNED_IN, false)
+        if (erase) {
+            drain(context).forEach { AlertNotifier.cancel(context, it["id"] as String) }
+            edit.remove(KEY_QUEUE).remove(KEY_SETTLED).remove(KEY_DECISIONS).remove(KEY_SEEN)
+                .remove(KEY_LAST).remove(KEY_LEGACY_SKIPPED)
+        }
+        edit.commit()
+    }
+
+    /** Records from before ids existed carry only the system key. */
+    private fun idOf(record: JSONObject): String =
+        record.optString("id", record.optString("key"))
+
+    /** Everything queued. Does not remove; see [acknowledge]. */
+    fun drain(context: Context): List<Map<String, Any>> = synchronized(lock) {
+        forgetSettled(context)
+        records(array(prefs(context), KEY_QUEUE))
+    }
+
+    /** The text of a payment already dealt with is not kept past its window. */
+    private fun forgetSettled(context: Context) {
+        val store = prefs(context)
+        val settled = array(store, KEY_SETTLED)
+        val kept = recent(settled)
+        if (kept.length() < settled.length()) {
+            store.edit().putString(KEY_SETTLED, kept.toString()).commit()
         }
     }
 
     /**
-     * Records that a source was passed over, and why.
-     *
-     * A skipped notification must not vanish without trace, or an app that posts
-     * perfectly good alerts stays invisible forever. Only the package name and
-     * the reason are kept — never the message — and only the first sighting of
-     * each source is written, so a chat app cannot turn this into a disk-write
-     * loop.
+     * What the app has taken over in the last few minutes, marked as announced.
+     * The bank's SMS often follows the payment app's alert, and a closed app
+     * would announce that payment again without knowing about the first.
      */
-    fun recordSkip(context: Context, packageName: String, reason: String) {
-        val id = "$packageName/$reason"
-        synchronized(lock) {
-            if (!reported.add(id)) return
+    fun recentlySettled(context: Context): List<Map<String, Any>> = synchronized(lock) {
+        records(recent(array(prefs(context), KEY_SETTLED)))
+    }
+
+    private fun recent(settled: JSONArray): JSONArray {
+        val cutoff = System.currentTimeMillis() - SETTLED_WINDOW_MS
+        val kept = JSONArray()
+        for (i in 0 until settled.length()) {
+            settled.optJSONObject(i)?.takeIf { it.optLong("postedAt") > cutoff }?.let(kept::put)
         }
-        Log.i(TAG, "Skipped $packageName ($reason)")
+        return kept
+    }
+
+    private fun records(from: JSONArray): List<Map<String, Any>> =
+        (0 until from.length()).mapNotNull { from.optJSONObject(it) }.map {
+            mapOf(
+                "id" to idOf(it),
+                "source" to it.optString("source", CaptureSource.NOTIFICATION.wire),
+                "origin" to it.optString("origin", it.optString("package")),
+                "postedAt" to it.optLong("postedAt"),
+                "title" to it.optString("title"),
+                "body" to it.optString("body"),
+                "alerted" to it.optBoolean("alerted"),
+            )
+        }
+
+    fun acknowledge(context: Context, ids: Set<String>): Unit = synchronized(lock) {
+        val settled = recent(array(prefs(context), KEY_SETTLED))
+        rewriteQueue(context) {
+            if (idOf(it) !in ids) return@rewriteQueue it
+            settled.put(it.put("alerted", true))
+            null
+        }
+        prefs(context).edit().putString(KEY_SETTLED, recent(settled).toString()).commit()
+    }
+
+    fun markAlerted(context: Context, ids: Set<String>) = rewriteQueue(context) {
+        if (idOf(it) in ids) it.put("alerted", true) else it
+    }
+
+    fun hasUnannounced(context: Context): Boolean =
+        drain(context).any { it["alerted"] == false }
+
+    fun lastCaptureAt(context: Context): Long = prefs(context).getLong(KEY_LAST, 0)
+
+    /** Remembers a button pressed on an alert until Dart can act on it. */
+    fun decide(context: Context, id: String, decision: String): Unit = synchronized(lock) {
+        val store = prefs(context)
+        val all = JSONObject(store.getString(KEY_DECISIONS, null) ?: "{}")
+        store.edit().putString(KEY_DECISIONS, all.put(id, decision).toString()).commit()
+    }
+
+    fun decisions(context: Context): Map<String, String> = synchronized(lock) {
+        val all = JSONObject(prefs(context).getString(KEY_DECISIONS, null) ?: "{}")
+        all.keys().asSequence().associateWith { all.optString(it) }
+    }
+
+    fun clearDecisions(context: Context, ids: Set<String>): Unit = synchronized(lock) {
+        val store = prefs(context)
+        val all = JSONObject(store.getString(KEY_DECISIONS, null) ?: "{}")
+        ids.forEach(all::remove)
+        store.edit().putString(KEY_DECISIONS, all.toString()).commit()
+    }
+
+    private fun rewriteQueue(context: Context, transform: (JSONObject) -> JSONObject?) {
         synchronized(lock) {
-            try {
-                val store = prefs(context)
-                val existing = JSONObject(store.getString(KEY_SKIPPED, "{}") ?: "{}")
-                if (existing.length() < MAX_SKIPPED) {
-                    existing.put(packageName, reason)
-                    store.edit().putString(KEY_SKIPPED, existing.toString()).commit()
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Skip record failed", e)
+            val store = prefs(context)
+            val queue = array(store, KEY_QUEUE)
+            val kept = JSONArray()
+            for (i in 0 until queue.length()) {
+                queue.optJSONObject(i)?.let(transform)?.let(kept::put)
             }
+            store.edit().putString(KEY_QUEUE, kept.toString()).commit()
         }
     }
 
-    /** Sources passed over, for diagnostics. */
-    fun skipped(context: Context): Map<String, String> {
-        synchronized(lock) {
-            val out = mutableMapOf<String, String>()
-            try {
-                val stored = JSONObject(prefs(context).getString(KEY_SKIPPED, "{}") ?: "{}")
-                for (key in stored.keys()) out[key] = stored.optString(key)
-            } catch (e: Exception) {
-                Log.e(TAG, "Skip read failed", e)
-            }
-            return out
-        }
+    private fun array(store: SharedPreferences, key: String): JSONArray = try {
+        JSONArray(store.getString(key, null) ?: "[]")
+    } catch (e: Exception) {
+        Log.e(TAG, "$key corrupt, starting over", e)
+        JSONArray()
     }
-
-    fun clearSkipped(context: Context) {
-        synchronized(lock) {
-            reported.clear()
-            prefs(context).edit().remove(KEY_SKIPPED).commit()
-        }
-    }
-
-    private fun readQueue(context: Context): JSONArray {
-        val raw = prefs(context).getString(KEY_QUEUE, null) ?: return JSONArray()
-        return try {
-            JSONArray(raw)
-        } catch (e: Exception) {
-            Log.e(TAG, "Queue corrupt, starting over", e)
-            JSONArray()
-        }
-    }
-
-    private fun fingerprint(key: String, title: String, body: String): String =
-        "$key|$title|$body"
 }

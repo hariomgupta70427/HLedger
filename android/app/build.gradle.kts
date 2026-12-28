@@ -56,10 +56,9 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("release")
-            // Minification is OFF for now (safest for the vm:entry-point SMS
-            // background handler + plugin reflection). proguard-rules.pro is
-            // wired in so that if you ever flip these to true, the keep rules
-            // for another_telephony / flutter_local_notifications already apply.
+            // Off: the headless capture engine and several plugins are reached by
+            // name. proguard-rules.pro already holds the keep rules needed to
+            // turn it on.
             isMinifyEnabled = false
             isShrinkResources = false
             proguardFiles(
@@ -79,15 +78,4 @@ dependencies {
     // Jetpack Glance for home screen widgets
     implementation("androidx.glance:glance-appwidget:1.1.1")
     implementation("androidx.glance:glance-material3:1.1.1")
-}
-
-// The home_widget plugin declares "androidx.glance:glance-appwidget:1.+",
-// which resolves to 1.3.0-alpha02 and demands compileSdk 37 / AGP 9.1.0.
-// Pin all Glance artifacts to stable 1.1.1 so the project stays on SDK 36.
-configurations.all {
-    resolutionStrategy {
-        force("androidx.glance:glance-appwidget:1.1.1")
-        force("androidx.glance:glance-material3:1.1.1")
-        force("androidx.glance:glance:1.1.1")
-    }
 }

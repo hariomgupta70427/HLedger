@@ -1,4 +1,6 @@
 import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ChatMessage {
@@ -6,10 +8,18 @@ class ChatMessage {
   final bool isUser;
   final DateTime timestamp;
 
+  /// Holds figures from the ledger, so it is never sent to the AI as context.
+  final bool isPrivate;
+
+  /// An amount to show large above [text].
+  final String? figure;
+
   ChatMessage({
     required this.text,
     required this.isUser,
     required this.timestamp,
+    this.isPrivate = false,
+    this.figure,
   });
 
   Map<String, dynamic> toJson() {
@@ -17,6 +27,8 @@ class ChatMessage {
       'text': text,
       'isUser': isUser,
       'timestamp': timestamp.toIso8601String(),
+      'private': isPrivate,
+      if (figure != null) 'figure': figure,
     };
   }
 
@@ -25,61 +37,75 @@ class ChatMessage {
       text: json['text'],
       isUser: json['isUser'],
       timestamp: DateTime.parse(json['timestamp']),
+      // Versions before the flag wrote balances as ordinary replies.
+      isPrivate: json['private'] as bool? ?? !(json['isUser'] as bool),
+      figure: json['figure'] as String?,
     );
   }
 }
 
+/// Chat transcripts, kept on this device only, one per account: two people who
+/// share a phone must not read each other's.
 class ChatHistoryService {
-  static const String _chatHistoryKey = 'chat_history';
-  static const int _maxMessages = 100; // Keep last 100 messages
+  static const String _prefix = 'chat_history';
+  static const int _maxMessages = 100;
 
-  static Future<List<ChatMessage>> loadChatHistory() async {
+  static String _keyFor(String userId) => '${_prefix}_$userId';
+
+  static Future<List<ChatMessage>> loadChatHistory(String userId) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final String? historyJson = prefs.getString(_chatHistoryKey);
-      
-      if (historyJson == null || historyJson.isEmpty) {
-        print('📝 ChatHistory: No history found');
-        return [];
+      // Older versions kept one transcript for the phone, cleared at sign-out,
+      // so it belongs to whoever is signed in now.
+      final old = prefs.getString(_prefix);
+      if (old != null) {
+        if (!prefs.containsKey(_keyFor(userId))) {
+          await prefs.setString(_keyFor(userId), old);
+        }
+        await prefs.remove(_prefix);
       }
-
-      final List<dynamic> jsonList = json.decode(historyJson);
-      final messages = jsonList.map((json) => ChatMessage.fromJson(json)).toList();
-      
-      print('📝 ChatHistory: Loaded ${messages.length} messages');
-      return messages;
+      final stored = prefs.getString(_keyFor(userId));
+      if (stored == null || stored.isEmpty) return [];
+      return [
+        for (final item in json.decode(stored) as List)
+          ChatMessage.fromJson(item as Map<String, dynamic>),
+      ];
     } catch (e) {
-      print('❌ ChatHistory: Error loading history: $e');
+      debugPrint('Chat history unreadable: $e');
       return [];
     }
   }
 
-  static Future<void> saveChatHistory(List<ChatMessage> messages) async {
+  static Future<void> saveChatHistory(
+    String userId,
+    List<ChatMessage> messages,
+  ) async {
+    final start = messages.length > _maxMessages
+        ? messages.length - _maxMessages
+        : 0;
+    final encoded = json.encode([
+      for (final m in messages.sublist(start)) m.toJson(),
+    ]);
     try {
       final prefs = await SharedPreferences.getInstance();
-      
-      // Keep only the last N messages to avoid storage bloat
-      final messagesToSave = messages.length > _maxMessages
-          ? messages.sublist(messages.length - _maxMessages)
-          : messages;
-      
-      final jsonList = messagesToSave.map((msg) => msg.toJson()).toList();
-      final historyJson = json.encode(jsonList);
-      
-      await prefs.setString(_chatHistoryKey, historyJson);
-      print('📝 ChatHistory: Saved ${messagesToSave.length} messages');
+      await prefs.setString(_keyFor(userId), encoded);
     } catch (e) {
-      print('❌ ChatHistory: Error saving history: $e');
+      debugPrint('Chat history not saved: $e');
     }
   }
 
-  static Future<void> clearChatHistory() async {
+  /// Clears [userId]'s transcript, or every one on the phone.
+  static Future<void> clearChatHistory([String? userId]) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_chatHistoryKey);
-      print('📝 ChatHistory: Cleared history');
+      final keys = userId == null
+          ? prefs.getKeys().where((k) => k.startsWith(_prefix)).toList()
+          : [_keyFor(userId)];
+      for (final key in keys) {
+        await prefs.remove(key);
+      }
     } catch (e) {
-      print('❌ ChatHistory: Error clearing history: $e');
+      debugPrint('Chat history not cleared: $e');
     }
   }
 }

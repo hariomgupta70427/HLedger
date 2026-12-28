@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How automatic UPI expense tracking works on Android | HLedger</title>
+<meta name="description" content="How expense trackers read UPI and bank SMS alerts, why some payments are missed or counted twice, and what to check before giving an app SMS access.">
+<link rel="canonical" href="https://hledger.guptahariom049.workers.dev/how-upi-expense-tracking-works/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="HLedger">
+<meta property="og:title" content="How automatic UPI expense tracking works on Android | HLedger">
+<meta property="og:description" content="How expense trackers read UPI and bank SMS alerts, why some payments are missed or counted twice, and what to check before giving an app SMS access.">
+<meta property="og:url" content="https://hledger.guptahariom049.workers.dev/how-upi-expense-tracking-works/">
+<meta property="og:image" content="https://hledger.guptahariom049.workers.dev/img/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f2f5f4" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#0d1211" media="(prefers-color-scheme:dark)">
+<link rel="icon" href="/img/icon.png" type="image/png">
+<link rel="apple-touch-icon" href="/img/icon.png">
+<link rel="preload" href="/fonts/anek-bold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "Article", "headline": "How automatic UPI expense tracking works on Android", "inLanguage": "en-IN", "datePublished": "2026-12-28", "dateModified": "2026-12-28", "author": {"@type": "Person", "name": "Hariom Gupta", "url": "https://github.com/hariomgupta70427"}, "image": "https://hledger.guptahariom049.workers.dev/img/share.png", "mainEntityOfPage": "https://hledger.guptahariom049.workers.dev/how-upi-expense-tracking-works/", "about": {"@id": "https://hledger.guptahariom049.workers.dev/#app"}}]}</script>
+</head>
+<body>
+<header><a class="brand" href="/"><img src="/img/icon.png" alt="" width="40" height="40">HLedger</a><a class="hide" href="/how-upi-expense-tracking-works/">How it works</a><a href="/hi/" lang="hi">हिन्दी</a><a href="https://play.google.com/store/apps/details?id=com.hariverse.hledger">Get the app</a></header>
+<main>
+<article class="article"><h1>How automatic UPI expense tracking works on Android</h1>
+<p>UPI made paying so quick that few people remember where the money went. Your phone does remember: every payment leaves an SMS from the bank, a notification from the payment app, or both. An automatic expense tracker reads those instead of asking you to type.</p>
+<h2>1. The alert arrives</h2><p>A bank SMS usually says whether money was debited or credited, how much, the last digits of the account, who it went to and a reference number. Payment app notifications say less, but often name the shop better.</p>
+<h2>2. The app decides if it is a payment</h2><p>This is the hard part. “Get ₹500 cashback” has an amount and is not a payment. Neither is an OTP, a bill reminder, a failed transaction or a request for money. HLedger looks for wording that says money has moved, and drops the rest.</p>
+<h2>3. Two alerts become one entry</h2><p>One UPI payment can produce a bank SMS and an app notification. Counted twice, your month is wrong. HLedger matches them by reference number where there is one, or by amount and time.</p>
+<h2>4. You say yes</h2><p>No parser is right every time, because banks reword their messages. So HLedger shows what it found and waits. If you correct a shop’s category, it remembers next time.</p>
+<h2>What to check before you install any SMS expense tracker</h2>
+<ul><li>Is the SMS text read on the phone, or uploaded? The privacy policy must say.</li><li>Does it read every notification, or only those from payment and bank apps?</li><li>Does it ask for a bank login, card number or UPI PIN? It has no need to.</li><li>Can you use it without giving SMS access, and delete your account yourself?</li><li>How does it earn? If it offers loans, your spending data may be part of the offer.</li></ul>
+<p>HLedger reads SMS and alerts on the phone and does not upload their text, reads only an allowed list of payment and bank apps, works without either permission, has no ads and offers no loans. <a href="https://github.com/hariomgupta70427/HLedger">Its code is public</a>.</p>
+<h2>What it cannot do</h2><p>Cash leaves no alert, so cash has to be added by hand. Some phones stop background apps, which delays alerts until you change a battery setting. And on iPhone, apps cannot read SMS at all, which is why trackers of this kind are on Android.</p>
+<p style="margin-top:40px"><a class="button" href="https://play.google.com/store/apps/details?id=com.hariverse.hledger">Try HLedger, free on Google Play</a></p></article>
+</main>
+<footer><nav><a href="https://play.google.com/store/apps/details?id=com.hariverse.hledger">Google Play</a><a href="/how-upi-expense-tracking-works/">How UPI tracking works</a><a href="/privacy/">Privacy policy</a><a href="https://hledger-ai-worker.guptahariom049.workers.dev/delete-account">Delete your account</a><a href="https://github.com/hariomgupta70427/HLedger">Source code</a></nav><p>HLedger is an Android expense tracker for India, made by Hariom Gupta. It is not related to <a href="https://hledger.org/">hledger</a>, the plain text accounting program.</p></footer>
+</body>
+</html>

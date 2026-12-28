@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">HLedger</string>
+    <string name="widget_expense">What you can still spend today</string>
+    <string name="widget_tasks">Your next tasks</string>
+    <string name="widget_quick_add">Add a spend or a task</string>
+    <string name="widget_today_label">Left for today</string>
+    <string name="widget_tasks_label">Tasks</string>
+    <string name="widget_add_label">Quick add</string>
+    <string name="share_label">Add to HLedger</string>
 </resources>

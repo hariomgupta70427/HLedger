@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HLedger privacy policy</title>
+<meta name="description" content="What the HLedger expense tracker reads on your phone, what it never uploads, and how to delete your data.">
+<link rel="canonical" href="https://hledger.guptahariom049.workers.dev/privacy/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="HLedger">
+<meta property="og:title" content="HLedger privacy policy">
+<meta property="og:description" content="What HLedger reads, what it never uploads, and how to delete your data.">
+<meta property="og:url" content="https://hledger.guptahariom049.workers.dev/privacy/">
+<meta property="og:image" content="https://hledger.guptahariom049.workers.dev/img/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f2f5f4" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#0d1211" media="(prefers-color-scheme:dark)">
+<link rel="icon" href="/img/icon.png" type="image/png">
+<link rel="apple-touch-icon" href="/img/icon.png">
+<link rel="preload" href="/fonts/anek-bold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header><a class="brand" href="/"><img src="/img/icon.png" alt="" width="40" height="40">HLedger</a><a class="hide" href="/how-upi-expense-tracking-works/">How it works</a><a href="/hi/" lang="hi">हिन्दी</a><a href="https://play.google.com/store/apps/details?id=com.hariverse.hledger">Get the app</a></header>
+<main>
+<article class="article"><h1>HLedger Privacy Policy</h1>
+<p><strong>Last updated: December 28, 2026</strong></p>
+<p>HLedger is built privacy-first. Your financial data is your own. This policy
+explains what we access, why, and where it lives. In short: <strong>nothing leaves
+your device except what is needed to sign you in, sync entries to your own
+account, and answer you when you use the AI chat.</strong></p>
+<h2>1. Data We Collect</h2>
+<p>HLedger stores the expense and income entries you create, your notes, tasks,
+and categories. When you turn on the optional auto-detect feature, we read
+transaction alerts from your bank and UPI apps — from their notifications, from
+their SMS, or both, depending on which sources you enable — to detect the amount
+and direction (money in or out). We do not collect your contacts, location,
+photos, or browsing activity. If you share a message into HLedger from another
+app, only that text is read, on your phone, and it is not kept.</p>
+<h2>2. Where Your Data Lives</h2>
+<p>Detected transactions waiting for your review stay on your device and are never
+uploaded. Your chat history is kept on your device; recent messages are sent with
+a new one so that the AI chat can follow the conversation (section 6). <strong>Raw SMS text and raw notification text
+never leave your device at any point.</strong> Entries you save are stored on your
+device and, with your budget and settings, synced to your own private account so
+they survive a reinstall or a new phone — see section 7. This data is never sold
+or shared with third parties. Uninstalling the app removes the local copy.</p>
+<h2>3. Notification Access (optional)</h2>
+<p>With your explicit consent, HLedger uses Android's Notification Listener to read
+incoming transaction alerts from bank and UPI apps, <strong>including while the app is
+closed or not in use</strong>. We use this <strong>only</strong> to suggest entries that you review
+before saving.</p>
+<p>We read notifications from a fixed allowlist only: banking, UPI and wallet
+apps, and the Amazon and Airtel apps, which also take payments. Notifications from every other app on your device — messaging, email,
+social, health, everything else — are not opened, and nothing about them is
+stored.
+Captured alerts are held in app-private storage on your device — readable only by
+HLedger, not by other apps — and deleted shortly after they
+have been turned into an entry for your review or found not to be a payment.</p>
+<p>You can revoke this access anytime from your phone <strong>Settings &gt; Notification
+access</strong>, or from the Detection screen inside HLedger.</p>
+<h2>4. SMS Access (optional)</h2>
+<p>With your explicit consent — shown before Android's permission prompt — HLedger
+requests <code>READ_SMS</code> and <code>RECEIVE_SMS</code> to detect transactions from the SMS your
+bank sends you. This exists because many Indian banks announce a transaction
+<strong>only</strong> by SMS, and those transactions are otherwise invisible to the app.</p>
+<p>What we do with SMS:</p>
+<ul><li>We read new messages as they arrive, <strong>including while the app is closed or not in use</strong>.</li><li>If, and only if, you choose to add your past months, we also read SMS already stored on your phone for the period you pick (up to six months). You see everything that was found before anything is saved.</li><li>We read the message <strong>body and sender</strong> only to extract an amount, a direction, a date, a counterparty, a reference number and the last 3 or 4 digits of the account or card. For an entry you approve, these are saved with it.</li><li>Messages from an ordinary phone number are <strong>discarded without being parsed</strong> — only institutional senders are processed.</li><li>One-time password messages are recognised, ignored and not saved.</li><li><strong>We never send SMS.</strong> <code>SEND_SMS</code> is not requested and never will be.</li><li><strong>Raw SMS content is never transmitted off the device</strong>, never sent to our server, and never sent to any third party — including the AI provider described in section 6.</li></ul>
+<p>You can revoke SMS access anytime from <strong>Settings &gt; Apps &gt; HLedger &gt;
+Permissions &gt; SMS</strong>. Auto-detect then stops; everything else in the app keeps
+working, and you can add transactions manually or by chat.</p>
+<h2>5. Auto-detect Is Not Complete, By Design</h2>
+<p>Auto-detect is a convenience, not a system of record. Cash transactions cannot
+be detected at all, and some apps and banks announce transactions in ways the app
+cannot read. <strong>Every detected transaction is shown to you for confirmation before
+it is saved</strong>, and anything missed can be added manually. HLedger never books an
+entry to your ledger without your explicit confirmation.</p>
+<h2>6. AI Chat Assistant</h2>
+<p>If you use the in-app AI chat, the messages you type are sent to the <strong>Groq API</strong>
+(groq.com), and if Groq is unavailable to the <strong>Google Gemini API</strong>
+(generativelanguage.googleapis.com) or <strong>Cloudflare Workers AI</strong>, so a model can
+generate a reply. They pass through our own server on Cloudflare, which does not
+store them; it keeps only a count of your messages, for up to two days, to limit
+abuse. Only the
+text you choose to send in chat leaves the device for this feature, along with
+the recent chat turns needed for context.</p>
+<p>When you ask about your own spending, the figures are looked up and written on
+your phone. Your stored transactions, your SMS, and your notifications are
+<strong>not</strong> sent to
+any provider unless you personally type that information into a chat message.
+Please review Groq's, Google's and Cloudflare's own privacy terms for how they handle requests.
+Do not share sensitive information in chat.</p>
+<h2>7. Authentication &amp; Sync</h2>
+<p>Account sign-in and sync are powered by <strong>Google Firebase</strong> — Firebase
+Authentication for sign-in and Cloud Firestore for sync. When you create an
+account we store your email and authentication details with Firebase to keep you
+signed in, and the entries you save are written to your own area of the
+database. Security rules restrict every record to the account that created it,
+so no other user can read your data. Review Google's privacy terms for how they
+handle this.</p>
+<h2>8. No Third-Party Sharing</h2>
+<p>We do not sell your data. We do not share your financial data with advertisers
+or data brokers. The only external services involved are the ones described
+above (Groq, Google Gemini and Cloudflare for AI chat, Google Firebase for authentication
+and sync), used solely to provide those features.</p>
+<h2>9. Your Rights</h2>
+<p>You control your data. You can delete individual entries, ignore anything waiting
+for review, and revoke notification and SMS access at any time.</p>
+<p><strong>Deleting your account.</strong> In the app: <strong>settings icon → Account → Delete my
+account</strong>. This immediately and permanently deletes your account, every
+transaction and task saved to the server, and all data held on this device. There
+is no waiting period and no way to recover it afterwards.</p>
+<p>If you no longer have the app installed, the same instructions are published at
+<a href="https://hledger-ai-worker.guptahariom049.workers.dev/delete-account">https://hledger-ai-worker.guptahariom049.workers.dev/delete-account</a>, or email us using the address
+below. Requests are actioned within 30 days.</p>
+<p>Uninstalling the app removes on-device data but does not delete your account —
+use the option above for that.</p>
+<h2>10. Children's Privacy</h2>
+<p>HLedger is not directed at children under 13, and we do not knowingly collect
+data from them.</p>
+<h2>11. Changes to This Policy</h2>
+<p>We may update this policy from time to time. Material changes will be reflected
+here with a new "Last updated" date.</p>
+<h2>12. Contact</h2>
+<p>Questions about privacy? Reach out at <strong>guptahariom049@gmail.com</strong>.</p>
+<p>By using HLedger you agree to this Privacy Policy.</p>
+<p>Hosted at: <a href="https://hledger.guptahariom049.workers.dev/privacy/">https://hledger.guptahariom049.workers.dev/privacy/</a></p></article>
+</main>
+<footer><nav><a href="https://play.google.com/store/apps/details?id=com.hariverse.hledger">Google Play</a><a href="/how-upi-expense-tracking-works/">How UPI tracking works</a><a href="/privacy/">Privacy policy</a><a href="https://hledger-ai-worker.guptahariom049.workers.dev/delete-account">Delete your account</a><a href="https://github.com/hariomgupta70427/HLedger">Source code</a></nav><p>HLedger is an Android expense tracker for India, made by Hariom Gupta. It is not related to <a href="https://hledger.org/">hledger</a>, the plain text accounting program.</p></footer>
+</body>
+</html>

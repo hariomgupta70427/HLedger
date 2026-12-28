@@ -1,0 +1,5 @@
+# Search engines and AI assistants are both welcome.
+User-agent: *
+Allow: /
+
+Sitemap: https://hledger.guptahariom049.workers.dev/sitemap.xml

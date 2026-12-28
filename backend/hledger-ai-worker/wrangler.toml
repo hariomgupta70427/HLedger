@@ -8,17 +8,22 @@ compatibility_date = "2026-08-01"
 # in this repo, so keys must never go there.
 [vars]
 FIREBASE_PROJECT_ID = "hledger-d3832"
-# Groq first because it is the verified-working provider; Gemini second because
-# its `-latest` aliases cannot be retired out from under us. Swap to
-# "gemini,groq" if Gemini proves more reliable in practice.
-PROVIDER_ORDER = "groq,gemini"
-RATE_MAX_PER_MINUTE = "12"
-RATE_MAX_PER_DAY = "300"
+# Tried in this order. The last one runs on Cloudflare and needs no key, so chat
+# still answers when both outside quotas are used up.
+PROVIDER_ORDER = "groq,gemini,workers-ai"
+RATE_MAX_PER_MINUTE = "10"
+RATE_MAX_PER_DAY = "80"
 
-# Per-user rate limiting. Create with:
-#   wrangler kv namespace create RATE_LIMIT
-# then paste the returned id below. Without this binding the Worker still runs,
-# but abuse protection is off and it logs a warning.
-[[kv_namespaces]]
-binding = "RATE_LIMIT"
-id = "f75f51f9e0b34cd3b037356886fec810"
+[ai]
+binding = "AI"
+
+# One counter object per user. This used to be KV, whose free plan allows 1,000
+# writes a day for the whole account: two per message, so chat stopped for
+# everyone after about 500 messages.
+[[durable_objects.bindings]]
+name = "USER_QUOTA"
+class_name = "UserQuota"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["UserQuota"]

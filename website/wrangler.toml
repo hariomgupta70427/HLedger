@@ -1,0 +1,7 @@
+# The public website. Deploy with `npx wrangler deploy` from this folder.
+name = "hledger"
+compatibility_date = "2026-08-01"
+
+[assets]
+directory = "./public"
+not_found_handling = "404-page"

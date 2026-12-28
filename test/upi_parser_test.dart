@@ -7,8 +7,10 @@ void main() {
       // The previous pattern captured only the first three digits of an
       // ungrouped figure, so these all parsed an order of magnitude low.
       expect(UpiParser.parse('Rs 5000 debited from A/c XX1234')?.amount, 5000);
-      expect(UpiParser.parse('Rs.1234.56 debited from A/c XX1234')?.amount,
-          1234.56);
+      expect(
+        UpiParser.parse('Rs.1234.56 debited from A/c XX1234')?.amount,
+        1234.56,
+      );
       expect(UpiParser.parse('INR 250000 debited')?.amount, 250000);
       expect(UpiParser.parse('₹99999 spent')?.amount, 99999);
     });
@@ -36,7 +38,9 @@ void main() {
 
     test('a standalone balance alert is rejected', () {
       expect(
-        UpiParser.parse('Your A/c XX1234 Avl Bal is Rs.12,500.00 as on 12-Aug-26'),
+        UpiParser.parse(
+          'Your A/c XX1234 Avl Bal is Rs.12,500.00 as on 12-Aug-26',
+        ),
         isNull,
       );
       expect(
@@ -52,20 +56,30 @@ void main() {
 
   group('direction', () {
     test('debit alerts', () {
-      expect(UpiParser.parse('Rs.500 debited from A/c XX1234')?.direction,
-          'debit');
+      expect(
+        UpiParser.parse('Rs.500 debited from A/c XX1234')?.direction,
+        'debit',
+      );
       expect(UpiParser.parse('Rs.500 withdrawn at ATM')?.direction, 'debit');
-      expect(UpiParser.parse('You spent Rs.500 on your card')?.direction,
-          'debit');
+      expect(
+        UpiParser.parse('You spent Rs.500 on your card')?.direction,
+        'debit',
+      );
     });
 
     test('credit alerts', () {
-      expect(UpiParser.parse('Rs.500 credited to A/c XX1234')?.direction,
-          'credit');
-      expect(UpiParser.parse('Rs.500 deposited in A/c XX1234')?.direction,
-          'credit');
-      expect(UpiParser.parse('Refund of Rs.500 processed to A/c XX1234')
-          ?.direction, 'credit');
+      expect(
+        UpiParser.parse('Rs.500 credited to A/c XX1234')?.direction,
+        'credit',
+      );
+      expect(
+        UpiParser.parse('Rs.500 deposited in A/c XX1234')?.direction,
+        'credit',
+      );
+      expect(
+        UpiParser.parse('Refund of Rs.500 processed to A/c XX1234')?.direction,
+        'credit',
+      );
     });
 
     test('salary credit is not misread as a debit by a later verb', () {
@@ -86,33 +100,45 @@ void main() {
       expect(result?.direction, 'debit');
     });
 
-    test('an amount with no direction is rejected, not assumed to be a debit',
-        () {
-      // Previously this returned a debit and fabricated an expense.
-      expect(UpiParser.parse('Your transaction of Rs.5,000 is being processed'),
-          isNull);
-      expect(UpiParser.parse('Rs.1,000 cashback offer on your next order'),
-          isNull);
-    });
+    test(
+      'an amount with no direction is rejected, not assumed to be a debit',
+      () {
+        // Previously this returned a debit and fabricated an expense.
+        expect(
+          UpiParser.parse('Your transaction of Rs.5,000 is being processed'),
+          isNull,
+        );
+        expect(
+          UpiParser.parse('Rs.1,000 cashback offer on your next order'),
+          isNull,
+        );
+      },
+    );
   });
 
   group('non-transactional messages are rejected', () {
     test('OTP messages', () {
       expect(
-        UpiParser.parse('OTP for txn of Rs.5,000 at AMAZON is 123456. '
-            'Do not share with anyone.'),
+        UpiParser.parse(
+          'OTP for txn of Rs.5,000 at AMAZON is 123456. '
+          'Do not share with anyone.',
+        ),
         isNull,
       );
       expect(
-        UpiParser.parse('123456 is your one time password to authorise '
-            'Rs.2,000 payment'),
+        UpiParser.parse(
+          '123456 is your one time password to authorise '
+          'Rs.2,000 payment',
+        ),
         isNull,
       );
     });
 
     test('collect and payment requests', () {
       expect(
-        UpiParser.parse('user@upi is requesting Rs.500. Approve in your UPI app'),
+        UpiParser.parse(
+          'user@upi is requesting Rs.500. Approve in your UPI app',
+        ),
         isNull,
       );
       expect(
@@ -124,8 +150,10 @@ void main() {
     test('failed and future-dated notices', () {
       expect(UpiParser.parse('Your payment of Rs.500 has failed'), isNull);
       expect(
-        UpiParser.parse('Rs.1,999 will be debited on 25-Aug-26 towards '
-            'your autopay mandate'),
+        UpiParser.parse(
+          'Rs.1,999 will be debited on 25-Aug-26 towards '
+          'your autopay mandate',
+        ),
         isNull,
       );
     });
@@ -137,10 +165,7 @@ void main() {
         UpiParser.parse('I sent you Rs.500 yesterday', sender: '+919876543210'),
         isNull,
       );
-      expect(
-        UpiParser.parse('Rs.500 debited', sender: '9876543210'),
-        isNull,
-      );
+      expect(UpiParser.parse('Rs.500 debited', sender: '9876543210'), isNull);
     });
 
     test('a recognised header marks the result verified', () {
@@ -163,9 +188,10 @@ void main() {
 
     test('sender identifies the bank even when the body does not', () {
       expect(
-        UpiParser.parse('Rs.500 debited from A/c XX1234',
-                sender: 'JD-ICICIB')
-            ?.bankName,
+        UpiParser.parse(
+          'Rs.500 debited from A/c XX1234',
+          sender: 'JD-ICICIB',
+        )?.bankName,
         'ICICI',
       );
     });
@@ -193,8 +219,9 @@ void main() {
     });
 
     test('time of day is carried so entries are not all at midnight', () {
-      final result =
-          UpiParser.parse('Rs.500 debited on 12-Aug-26 at 14:35 hrs');
+      final result = UpiParser.parse(
+        'Rs.500 debited on 12-Aug-26 at 14:35 hrs',
+      );
       expect(result?.date, DateTime(2026, 8, 12, 14, 35));
     });
 
@@ -217,7 +244,9 @@ void main() {
   group('reference number', () {
     test('UTR and UPI reference forms', () {
       expect(
-        UpiParser.parse('Rs.500 debited. UPI Ref 123456789012')?.referenceNumber,
+        UpiParser.parse(
+          'Rs.500 debited. UPI Ref 123456789012',
+        )?.referenceNumber,
         '123456789012',
       );
       expect(
@@ -232,8 +261,9 @@ void main() {
 
     test('a purely alphabetic capture is not accepted as a reference', () {
       expect(
-        UpiParser.parse('Rs.500 debited. Reference unavailable')
-            ?.referenceNumber,
+        UpiParser.parse(
+          'Rs.500 debited. Reference unavailable',
+        )?.referenceNumber,
         isNull,
       );
     });
@@ -260,8 +290,10 @@ void main() {
     });
 
     test('rails are identified', () {
-      expect(UpiParser.parse('Rs.500 withdrawn at ATM XX1234')?.instrument,
-          'atm');
+      expect(
+        UpiParser.parse('Rs.500 withdrawn at ATM XX1234')?.instrument,
+        'atm',
+      );
       expect(UpiParser.parse('Rs.500 credited via NEFT')?.instrument, 'neft');
       expect(UpiParser.parse('Rs.500 debited via IMPS')?.instrument, 'imps');
       expect(UpiParser.parse('Rs.500 debited towards EMI')?.instrument, 'emi');
@@ -282,9 +314,10 @@ void main() {
         'STARBUCKS',
       );
       expect(
-        UpiParser.parse('Rs.500 debited from A/c XX1234',
-                sender: 'VM-HDFCBK')
-            ?.displayLabel,
+        UpiParser.parse(
+          'Rs.500 debited from A/c XX1234',
+          sender: 'VM-HDFCBK',
+        )?.displayLabel,
         'HDFC ••1234',
       );
     });
@@ -315,6 +348,29 @@ void main() {
   });
 
   group('real-world message shapes', () {
+    test('a completed payment with no settlement participle is a debit', () {
+      final result = UpiParser.parse('Payment of ₹899 to Amazon successful');
+      expect(result, isNotNull);
+      expect(result!.amount, 899);
+      expect(result.direction, 'debit');
+    });
+
+    test('the payment fallback never overrides a stated credit', () {
+      final result = UpiParser.parse(
+        'Payment of ₹899 received from Rahul successfully',
+      );
+      expect(result, isNotNull);
+      expect(result!.direction, 'credit');
+    });
+
+    test('a payment that has not completed is not booked', () {
+      expect(UpiParser.parse('Payment of ₹899 to Amazon failed'), isNull);
+      expect(
+        UpiParser.parse('Payment of ₹899 to Amazon is being processed'),
+        isNull,
+      );
+    });
+
     test('HDFC UPI debit', () {
       final result = UpiParser.parse(
         'Rs.450.00 debited from A/c XX4567 on 12-Aug-26 to VPA '
@@ -419,8 +475,11 @@ void main() {
         'Shop now on No Cost EMI starting Rs 999 per month',
       ];
       for (final text in offers) {
-        expect(UpiParser.parse(text, sender: 'VM-HDFCBK'), isNull,
-            reason: 'should be rejected: $text');
+        expect(
+          UpiParser.parse(text, sender: 'VM-HDFCBK'),
+          isNull,
+          reason: 'should be rejected: $text',
+        );
       }
     });
 
@@ -434,8 +493,11 @@ void main() {
         'Rs 3000 withdrawn from A/c XX1234 at ATM on 12-Aug-26 14:22',
       ];
       for (final text in alerts) {
-        expect(UpiParser.parse(text, sender: 'VM-HDFCBK'), isNotNull,
-            reason: 'should still parse: $text');
+        expect(
+          UpiParser.parse(text, sender: 'VM-HDFCBK'),
+          isNotNull,
+          reason: 'should still parse: $text',
+        );
       }
     });
   });

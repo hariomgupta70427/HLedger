@@ -1,3 +1,5 @@
+import '../core/format/money.dart';
+
 /// Origin of a transaction entry.
 enum TransactionSource {
   manual, // user typed it in
@@ -45,6 +47,9 @@ class Transaction {
   /// recognised as the same money rather than booked again.
   final String? detectionKey;
 
+  /// Which app or SMS sender announced this entry. Kept on the device only.
+  final String? origin;
+
   const Transaction({
     required this.id,
     required this.userId,
@@ -58,22 +63,38 @@ class Transaction {
     this.confidence,
     this.status = TransactionStatus.confirmed,
     this.detectionKey,
+    this.origin,
   });
 
   /// Whether this is an income entry.
   bool get isIncome => type == 'income';
 
-  /// Whether this entry is awaiting review in the inbox.
-  bool get isPending => status == TransactionStatus.pending;
-
   /// Whether this entry was auto-detected from a notification.
   bool get isAutoDetected => source == TransactionSource.autoDetected;
 
   /// Format amount with ₹ sign.
-  String get formattedAmount => '₹${amount.toStringAsFixed(amount.truncateToDouble() == amount ? 0 : 2)}';
+  String get formattedAmount => Money.exact(amount);
 
   /// Display label — prefers description, falls back to person, then category.
-  String get displayLabel => description ?? person ?? category;
+  String get displayLabel {
+    for (final candidate in [description, person]) {
+      if (candidate != null && candidate.trim().isNotEmpty) return candidate;
+    }
+    return category;
+  }
+
+  /// [displayLabel] as shown to people. A handle such as `chaipoint@ybl` reads
+  /// better as a name; one with digits is an id, and stays whole.
+  String get partyName {
+    final label = displayLabel;
+    final handle = RegExp(
+      r'^([a-z]{4,})@[a-z]+$',
+      caseSensitive: false,
+    ).firstMatch(label)?.group(1);
+    return handle == null
+        ? label
+        : handle[0].toUpperCase() + handle.substring(1).toLowerCase();
+  }
 
   Transaction copyWith({
     String? id,
@@ -88,6 +109,7 @@ class Transaction {
     double? confidence,
     TransactionStatus? status,
     String? detectionKey,
+    String? origin,
   }) {
     return Transaction(
       id: id ?? this.id,
@@ -102,6 +124,7 @@ class Transaction {
       confidence: confidence ?? this.confidence,
       status: status ?? this.status,
       detectionKey: detectionKey ?? this.detectionKey,
+      origin: origin ?? this.origin,
     );
   }
 
@@ -109,7 +132,8 @@ class Transaction {
     // Handle legacy credit/debit → income/expense mapping
     String resolvedType = json['type'] as String? ?? 'expense';
     final category = json['category'] as String? ?? 'Other';
-    if (resolvedType.isEmpty || (resolvedType != 'income' && resolvedType != 'expense')) {
+    if (resolvedType.isEmpty ||
+        (resolvedType != 'income' && resolvedType != 'expense')) {
       if (category == 'credit') {
         resolvedType = 'income';
       } else {
@@ -125,12 +149,15 @@ class Transaction {
       category: category,
       description: json['description'] as String?,
       person: json['person'] as String?,
-      timestamp: DateTime.tryParse(json['created_at']?.toString() ?? '') ?? DateTime.now(),
+      timestamp:
+          DateTime.tryParse(json['created_at']?.toString() ?? '') ??
+          DateTime.now(),
       source: _sourceFromString(json['source'] as String?),
       confidence: (json['confidence'] as num?)?.toDouble(),
       // Rows without a status column are existing confirmed entries.
       status: _statusFromString(json['status'] as String?),
       detectionKey: json['detection_key'] as String?,
+      origin: json['origin'] as String?,
     );
   }
 
@@ -161,19 +188,20 @@ class Transaction {
   /// Full serialization for the on-device pending-review queue (SharedPreferences).
   /// Unlike [toFirestore], this must stay JSON-encodable and preserves status.
   Map<String, dynamic> toLocalJson() => {
-        'id': id,
-        'user_id': userId,
-        'amount': amount,
-        'type': type,
-        'category': category,
-        'description': description,
-        'person': person,
-        'created_at': timestamp.toIso8601String(),
-        'source': source.name,
-        'confidence': confidence,
-        'status': status.name,
-        'detection_key': detectionKey,
-      };
+    'id': id,
+    'user_id': userId,
+    'amount': amount,
+    'type': type,
+    'category': category,
+    'description': description,
+    'person': person,
+    'created_at': timestamp.toIso8601String(),
+    'source': source.name,
+    'confidence': confidence,
+    'status': status.name,
+    'detection_key': detectionKey,
+    'origin': origin,
+  };
 
   static TransactionSource _sourceFromString(String? s) {
     switch (s) {

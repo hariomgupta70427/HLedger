@@ -33,7 +33,7 @@ the Google Services Gradle plugin fails the build when the file is absent.
    until its 30-day timer expired.
 3. Region **`asia-south1`** (Mumbai) for Indian users. This is permanent; a
    region change means a new project.
-4. Open the **Rules** tab, replace the contents with [`firestore.rules`](firestore.rules)
+4. Open the **Rules** tab, replace the contents with [`firestore.rules`](../firestore.rules)
    from this repo, and click **Publish**:
 
    ```

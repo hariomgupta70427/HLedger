@@ -1,6 +1,13 @@
-# HLedger
+# HLedger: UPI Expense Tracker for Android
 
-A personal finance and task app for India that fills in your ledger for you.
+> **Status:** live on Google Play: [HLedger](https://play.google.com/store/apps/details?id=com.hariverse.hledger). To run it from source, see [Getting started](#getting-started).
+
+A free personal expense tracker for India that fills in your ledger for you.
+
+![HLedger's Home, Insights and Munshi chat, and Home in the dark](docs/screens.webp)
+
+> Not related to [hledger](https://hledger.org), the plain text accounting
+> program. This is an Android app; only the name is alike.
 
 HLedger reads the transaction alerts your bank and payment apps already send —
 bank SMS and payment-app notifications — and turns them into ledger entries you
@@ -16,17 +23,33 @@ Built with Flutter, Firebase, and a Cloudflare Worker for AI.
 - **Automatic transaction detection** from bank SMS and payment-app
   notifications (GPay, PhonePe, Paytm, Amazon Pay, BHIM, CRED, bank apps).
   Nothing is saved until you confirm it.
-- **Review inbox** — every detection lands here first, with a confidence badge.
-- **Conversational entry** — Hinglish/Hindi/English chat that creates
-  transactions and reminders.
-- **Dashboard** — balance with income and expense shown separately, this
-  month's spend, a 7-day chart scaled to a fixed reference, category breakdown.
-- **Insights** — spending analytics by period and category.
+- **Works with the app closed** — a payment raises an alert with Add and Ignore
+  buttons, and a built-in test proves it on the user's own phone.
+- **Safe to spend today** — the month's budget, minus what is spent and the bills
+  still to come, divided over the days left.
+- **Daily brief** — a few cards on what changed, with a streak and an optional
+  9 pm reminder.
+- **Review inbox** — every detection lands here first, as a card to swipe.
+- **Share to HLedger** — share or select any payment message in another app and
+  it becomes an entry to review, with no permission at all.
+- **Slide to move** — between tabs on the page, or along the bottom bar.
+- **Past months** — builds a ledger from bank SMS already on the phone.
+- **Munshi, the chat** — writes down several payments from one sentence, sets
+  reminders, answers questions about your ledger, and makes ordinary
+  conversation, in Hindi, English or Hinglish. A plain "200 chai" works offline.
+- **Try a spend first** — slide across today's number to see what a purchase
+  would leave for today and tomorrow.
+- **Insights** — a money-flow diagram, month-end forecast, recurring charges and their yearly cost,
+  price rises, possible double charges, unusual amounts, category limits.
+  All computed on the device.
 - **Tasks with reminders** — exact when Android permits it, approximate
   otherwise, and it tells you which.
 - **Offline-first** — Firestore's local cache means entries save without a
   network and sync when one returns.
-- **Home screen widgets** for spend, tasks and quick notes.
+- **Your own look** — four colours, light and dark, which sections Home shows and
+  in what order.
+- **Home screen widgets** — today's number, tasks, and one-tap add, in your
+  colour, with an option to hide amounts.
 - **Account screen** — who you are signed in as, and one-tap permanent deletion
   of the account and everything under it.
 
@@ -38,8 +61,8 @@ Built with Flutter, Firebase, and a Cloudflare Worker for AI.
 | Auth | Firebase Auth (email/password + Google via Credential Manager) |
 | Data | Cloud Firestore, per-user subcollections `users/{uid}/…` |
 | Detection (notifications) | Native Kotlin `NotificationListenerService` |
-| Detection (SMS) | `another_telephony` with a background isolate |
-| AI | Cloudflare Worker proxying Groq → Gemini |
+| Detection (SMS) | Native Kotlin broadcast receiver |
+| AI | Cloudflare Worker proxying Groq → Gemini → Workers AI |
 | Parsing | Pure-Dart regex parser, no ML, no network |
 
 Two design decisions worth knowing up front:
@@ -47,8 +70,10 @@ Two design decisions worth knowing up front:
 **Notification capture is native, not Dart.** Android keeps the listener service
 bound long after the Flutter engine is gone. A capture path living in Dart misses
 every alert that arrives while the app is closed — which is most of them. The
-Kotlin service writes each allowlisted alert straight to disk; Dart reads that
-queue when it next runs and confirms what it stored.
+Kotlin service writes each allowlisted alert straight to disk, then starts a
+headless Flutter engine to parse it with the same Dart code the app uses, and
+posts the alert natively. The app reads the queue when it next runs and confirms
+what it stored.
 
 **The app ships no AI keys.** Anything passed through `--dart-define` is
 compiled into the APK and extractable. Both provider keys live in Cloudflare
@@ -65,7 +90,8 @@ cp dart_defines.example.json dart_defines.json
 
 ### 1. Firebase
 
-See [FIREBASE_SETUP.md](FIREBASE_SETUP.md). In short: create a project, enable
+See [docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md), and
+[docs/ENV_SETUP.md](docs/ENV_SETUP.md) for every setting. In short: create a project, enable
 Email/Password + Google sign-in, create a Firestore database, then drop
 `google-services.json` into `android/app/`.
 
@@ -83,7 +109,6 @@ Chat needs the Worker. Everything else works without it.
 
 ```bash
 cd backend/hledger-ai-worker
-npx wrangler kv namespace create RATE_LIMIT   # paste the id into wrangler.toml
 npx wrangler secret put GROQ_API_KEY
 npx wrangler secret put GEMINI_API_KEY        # optional fallback
 npx wrangler deploy
@@ -103,9 +128,13 @@ address. It is not a secret. **Never put an API key there.**
 ## Building a release
 
 ```bash
-flutter build appbundle --release \
-  --dart-define=AI_PROXY_URL=https://your-worker.workers.dev
+flutter clean
+flutter build appbundle --release --dart-define-from-file=dart_defines.json
 ```
+
+Clean first: an incremental release build can pack the previous Dart code
+without any warning. Raise `version` in `pubspec.yaml` for every Play upload.
+The store text, graphics and publishing steps are in [play-store](play-store/README.md).
 
 Release signing reads `android/key.properties`, which points at your upload
 keystore. Neither is in this repo, and neither should be.
@@ -141,22 +170,46 @@ immediate and irreversible. The same instructions are published at
 <https://hledger-ai-worker.guptahariom049.workers.dev/delete-account> for anyone
 who no longer has the app installed.
 
+## Repository
+
+| Folder | What it holds |
+| --- | --- |
+| `lib/` | The app: `core` (theme, icons), `features` (one folder per screen), `services`, `providers`, `models`, `shared` |
+| `android/` | Kotlin capture, home screen widgets, and Android resources |
+| `backend/hledger-ai-worker/` | The Cloudflare Worker behind Munshi |
+| `website/` | The public site, privacy policy included |
+| `play-store/` | Listing text, graphics and publishing guide |
+| `docs/` | Setup guides |
+| `test/` | Logic, flows, and every screen at two sizes |
+
 ## Development
 
 ```bash
 flutter analyze
 flutter test
+flutter test test/screens_test.dart --dart-define=SHOTS=build/shots  # saves every screen as an image
 ```
 
 The parser and classifier carry the bulk of the tests, because that is where a
-bug silently books wrong numbers into someone's ledger. `test/upi_parser_test.dart`
-and `test/notification_detection_test.dart` cover debits, credits, wallet
-top-ups, cashback, promotional offers, card and RuPay-over-UPI flows, duplicates
-and unsupported sources.
+bug silently books wrong numbers into someone's ledger.
+`test/upi_parser_test.dart`, `test/alert_corpus_test.dart` and
+`test/notification_detection_test.dart` cover debits, credits, wallet top-ups,
+cashback, promotional offers, card and RuPay-over-UPI flows, duplicates and
+unsupported sources. `test/screens_test.dart` renders every screen at a
+normal size and at a small size with large text.
 
 Detection accuracy is a moving target — banks reword alerts. If you hit a missed
 or misread transaction, a failing test case in those files is the most useful
 possible contribution.
+
+The Worker has its own tests, which need no network or keys:
+
+```bash
+node --test backend/hledger-ai-worker/test/worker.test.mjs
+```
+
+The public website is static and lives in [website/](website). Deploy it with
+`npx wrangler deploy` from that folder.
 
 ## Contributing
 

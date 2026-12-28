@@ -1,0 +1,39 @@
+# HLedger: UPI Expense Tracker
+
+> HLedger is a free Android app for people in India who pay by UPI, card or bank transfer. It reads bank SMS and payment app notifications on the phone, turns them into entries the user approves, and shows how much is safe to spend today. Made by Hariom Gupta (Hariverse).
+
+HLedger (this Android app, package com.hariverse.hledger) is not hledger, the open-source plain text accounting program at hledger.org. The two are unrelated.
+
+## Facts
+
+- Price: free, no ads
+- Platform: Android only; no iPhone or web version
+- Languages: English interface; chat understands English, Hindi and Hinglish
+- Payment sources: transaction SMS from Indian banks; notifications from apps including Google Pay, PhonePe, Paytm, Amazon Pay, BHIM and CRED
+- Nothing is saved without the user's approval
+- Raw SMS and notification text is processed on the device and never uploaded
+- Approved entries sync to the user's own account
+- Chat messages are sent to an AI service; balances and entries are not sent with them
+- Never asks for a bank login, card number or UPI PIN, and cannot move money
+- Source code is public under the MIT licence
+
+## A good fit for
+
+- Someone in India who wants UPI spending recorded without typing it
+- Someone who wants one daily figure to stay inside a monthly budget
+- Someone who prefers to write expenses in Hindi or Hinglish
+
+## Not a fit for
+
+- iPhone users
+- Business bookkeeping, GST or double-entry accounting
+- Investment tracking or loans
+- Automatic tracking of cash, which leaves no alert
+
+## Links
+
+- [Google Play](https://play.google.com/store/apps/details?id=com.hariverse.hledger)
+- [Website](https://hledger.guptahariom049.workers.dev/)
+- [How UPI expense tracking works](https://hledger.guptahariom049.workers.dev/how-upi-expense-tracking-works/)
+- [Privacy policy](https://hledger.guptahariom049.workers.dev/privacy/)
+- [Source code](https://github.com/hariomgupta70427/HLedger)

@@ -1,17 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <!--
-      another_telephony declares ACCESS_COARSE_LOCATION for its cell-info APIs.
-      This app only ever calls listenIncomingSms, so the permission granted
-      nothing — while appearing in the merged manifest as a dangerous runtime
-      permission, contradicting the privacy policy's "we do not collect your
-      location", and dragging location into the Data Safety declaration.
-      Stripped at merge time rather than left to be explained away.
-    -->
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"
-        tools:node="remove" />
-
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
@@ -43,7 +32,11 @@
     
     <application
         android:label="HLedger"
-        android:icon="@mipmap/ic_launcher">
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        tools:replace="android:allowBackup"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -52,6 +45,9 @@
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true"
             android:windowSoftInputMode="adjustResize">
+            <!-- Widget taps carry hledger:// links that app_shell.dart handles.
+                 Flutter would also push them as a route, a second Home on top. -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
             <meta-data
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
@@ -62,6 +58,27 @@
             </intent-filter>
         </activity>
         
+        <!-- Takes one payment message that the user shares or selects. It needs no
+             permission: only the text handed over is read. -->
+        <activity
+            android:name=".ShareActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/share_label"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <!-- Boot receiver for rescheduling notifications after device restart -->
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
             <intent-filter>
@@ -73,8 +90,8 @@
         </receiver>
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
 
-        <!-- SMS receiver for UPI/bank transaction auto-detection (another_telephony) -->
-        <receiver android:name="com.shounakmulay.telephony.sms.IncomingSmsReceiver"
+        <!-- Bank SMS. Only Android can send this broadcast, hence the permission. -->
+        <receiver android:name=".detection.SmsCaptureReceiver"
             android:permission="android.permission.BROADCAST_SMS"
             android:exported="true">
             <intent-filter>
@@ -83,16 +100,9 @@
         </receiver>
 
         <!--
-          Second detection source: payment-app notifications. A UPI payment made
-          inside GPay or PhonePe often produces no SMS at all, so without this
-          those transactions are invisible.
-
-          Implemented in-app rather than by a plugin because capture must NOT
-          depend on the Flutter engine being alive: the service writes each alert
-          straight to disk (see CaptureStore) and Dart reads the queue whenever it
-          next runs. Access is granted by the user in system settings, never by a
-          dialog, and only an allowlist of banking/UPI packages is ever read —
-          see TransactionSources.
+          Payment-app notifications. A UPI payment made inside GPay or PhonePe
+          often sends no SMS at all. Access is granted by the user in system
+          settings, and only the packages in TransactionSources are ever read.
         -->
         <service android:name=".detection.NotificationCaptureService"
             android:label="HLedger transaction alerts"
@@ -103,8 +113,18 @@
             </intent-filter>
         </service>
 
+        <receiver android:name=".detection.AlertActionReceiver" android:exported="false" />
+        <receiver android:name=".detection.SelfTestReceiver" android:exported="false" />
+        <receiver android:name=".detection.DetectionBootReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Home Screen Widget: Expense Summary -->
         <receiver android:name=".widget.ExpenseWidgetReceiver"
+            android:label="@string/widget_today_label"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -115,6 +135,7 @@
 
         <!-- Home Screen Widget: Tasks -->
         <receiver android:name=".widget.TasksWidgetReceiver"
+            android:label="@string/widget_tasks_label"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -123,8 +144,9 @@
                 android:resource="@xml/tasks_widget_info" />
         </receiver>
 
-        <!-- Home Screen Widget: Quick Note -->
+        <!-- Home Screen Widget: Quick add -->
         <receiver android:name=".widget.QuickNoteWidgetReceiver"
+            android:label="@string/widget_add_label"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

@@ -124,10 +124,14 @@ void main() {
 
       expect(first!.dedupeKey, second!.dedupeKey);
       expect(
-        TransactionClassifier.toPendingTransaction(first, userId: 'u1')
-            .detectionKey,
-        TransactionClassifier.toPendingTransaction(second, userId: 'u1')
-            .detectionKey,
+        TransactionClassifier.toPendingTransaction(
+          first,
+          userId: 'u1',
+        ).detectionKey,
+        TransactionClassifier.toPendingTransaction(
+          second,
+          userId: 'u1',
+        ).detectionKey,
       );
     });
 

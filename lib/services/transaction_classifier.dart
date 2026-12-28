@@ -1,5 +1,6 @@
 import '../models/transaction.dart';
-import '../services/upi_parser.dart';
+import 'merchant_memory.dart';
+import 'upi_parser.dart';
 
 /// Result of classifying a parsed transaction: a category plus a confidence
 /// score that drives whether the entry is shown as high- or low-confidence
@@ -50,6 +51,11 @@ class TransactionClassifier {
     'eat': 'Food',
     'dhaba': 'Food',
     'bakery': 'Food',
+    'tea': 'Food',
+    'chai': 'Food',
+    'coffee': 'Food',
+    'sweets': 'Food',
+    'kirana': 'Food',
     // Transport
     'uber': 'Transport',
     'ola': 'Transport',
@@ -73,6 +79,7 @@ class TransactionClassifier {
     'nykaa': 'Shopping',
     'store': 'Shopping',
     'mart': 'Shopping',
+    'dmart': 'Shopping',
     'retail': 'Shopping',
     'shop': 'Shopping',
     // Bills & utilities
@@ -124,7 +131,7 @@ class TransactionClassifier {
 
   /// Classify a parsed UPI result into a category with a confidence score.
   ///
-  /// Matching is scoped to the counterparty — merchant, VPA, bank — and never
+  /// Matching is scoped to the counterparty — merchant and VPA — and never
   /// the whole message body. Scanning the body looks more thorough but is
   /// actively wrong: 'rent' sits inside "current balance" and 'eat' inside
   /// "created", so a routine balance line used to be filed under Bills.
@@ -143,6 +150,11 @@ class TransactionClassifier {
     return ClassificationResult(result.category, result.confidence * 0.7);
   }
 
+  static final _salary = RegExp(
+    r'\b(?:salary|payroll)\b',
+    caseSensitive: false,
+  );
+
   static ClassificationResult _categorise(UpiParseResult parsed) {
     // The parser's own suggestion is already scoped to the counterparty and
     // token-aware, so it is the strongest signal available.
@@ -150,7 +162,7 @@ class TransactionClassifier {
       return ClassificationResult(parsed.suggestedCategory, 0.95);
     }
 
-    final labels = [parsed.merchant, parsed.vpa, parsed.bankName]
+    final labels = [parsed.merchant, parsed.vpa]
         .whereType<String>()
         .where((label) => label.isNotEmpty)
         .map((label) => label.toLowerCase())
@@ -171,9 +183,9 @@ class TransactionClassifier {
       }
     }
 
-    // Income with no keyword is usually salary/transfer — mild signal.
-    if (parsed.isCredit) {
-      return const ClassificationResult('Work', 0.5);
+    // Only a stated salary is work. A refund, or money from a friend, is not.
+    if (parsed.isCredit && _salary.hasMatch(parsed.rawText)) {
+      return const ClassificationResult('Work', 0.9);
     }
 
     if (labels.isNotEmpty) {
@@ -185,26 +197,85 @@ class TransactionClassifier {
 
   /// Whether a confidence score is high enough to surface as a "ready to add"
   /// suggestion vs. a "needs your attention" one in the inbox.
+  /// Everyday words people type but banks never print.
+  static const _spoken = {
+    'Food':
+        'khana|nashta|lunch|dinner|breakfast|samosa|doodh|milk|sabzi|sabji|'
+        'subzi|fruits?|biryani|pizza|snacks?|ration|grocery|groceries|juice|'
+        'paani|चाय|खाना|सब्ज़ी|सब्जी|दूध|राशन|नाश्ता',
+    'Transport':
+        'auto|rickshaw|cab|taxi|bus|train|diesel|toll|parking|kiraya|'
+        'bike|ऑटो|बस|पेट्रोल|किराया',
+    'Shopping': 'kapde|clothes|shoes|joote|shirt|कपड़े|जूते',
+    'Bills':
+        'bijli|electricity|rent|recharge|wifi|gas|emi|maid|बिजली|'
+        'रिचार्ज',
+    'Health': 'dawai|dawa|medicine|doctor|hospital|gym|दवाई|दवा|डॉक्टर',
+    'Education': 'fees|books?|kitab|tuition|course|फीस|किताब',
+    'Entertainment': 'movie|film|game|cinema|फिल्म|मूवी',
+    'Work': 'salary|vetan|freelance|वेतन|सैलरी',
+  };
+
+  /// The likeliest category for a few words someone typed.
+  static String categoryFor(String words) {
+    final text = words.toLowerCase();
+    for (final MapEntry(key: category, value: pattern) in _spoken.entries) {
+      if (RegExp('(?:^|\\s)(?:$pattern)(?:\\s|\$)').hasMatch(text)) {
+        return category;
+      }
+    }
+    final tokens = text.split(RegExp(r'\s+'));
+    for (final MapEntry(key: keyword, value: category)
+        in _keywordCategory.entries) {
+      // Short keywords such as "ola" or "tea" sit inside unrelated words.
+      if (keyword.length <= 4
+          ? tokens.contains(keyword)
+          : text.contains(keyword)) {
+        return category;
+      }
+    }
+    return 'Other';
+  }
+
   static bool isHighConfidence(double confidence) => confidence >= 0.9;
 
-  /// Convert a parsed UPI notification into a pending [Transaction] ready for
-  /// the on-device review queue. The category and confidence come from
-  /// [classify]; the entry is marked auto-detected + pending.
+  /// Stable id for the pending entry made from a capture, so that a button on
+  /// the alert can find the entry it refers to.
+  static String pendingId(String captureId) => '$_pendingPrefix$captureId';
+
+  /// The capture a pending entry came from, whose alert may still be showing.
+  static String? captureId(String pendingId) =>
+      pendingId.startsWith(_pendingPrefix)
+      ? pendingId.substring(_pendingPrefix.length)
+      : null;
+
+  static const _pendingPrefix = 'capture_';
+
+  /// Turns a parsed alert into an entry awaiting review.
   ///
-  /// [userId] is the current user's id (entries are personal). A local,
-  /// time-based id is generated so the pending item can be tracked before it
-  /// ever reaches Firestore.
+  /// [vouchedFor] is set when the origin was already checked natively, as every
+  /// notification is against the package allowlist.
   static Transaction toPendingTransaction(
     UpiParseResult parsed, {
     required String userId,
+    String? captureId,
+    String? origin,
+    bool vouchedFor = false,
   }) {
-    final result = classify(parsed);
-    final label = parsed.displayLabel;
+    final trusted = vouchedFor ? parsed.copyWith(senderVerified: true) : parsed;
+    final label = prettify(trusted.displayLabel);
+    final learned = MerchantMemory.categoryFor(label);
+    final result = learned == null
+        ? classify(trusted)
+        : ClassificationResult(learned, trusted.senderVerified ? 0.98 : 0.69);
+
     return Transaction(
-      id: 'local_${DateTime.now().microsecondsSinceEpoch}',
+      id: captureId == null
+          ? 'local_${DateTime.now().microsecondsSinceEpoch}'
+          : pendingId(captureId),
       userId: userId,
       amount: parsed.amount,
-      type: parsed.transactionType, // 'expense' for debit, 'income' for credit
+      type: parsed.transactionType,
       category: result.category,
       description: label,
       person: label,
@@ -212,9 +283,19 @@ class TransactionClassifier {
       source: TransactionSource.autoDetected,
       confidence: result.confidence,
       status: TransactionStatus.pending,
-      // Carried so the same payment announced twice — once by SMS, once by the
-      // payment app — is recognised instead of queued twice.
       detectionKey: parsed.dedupeKey,
+      origin: origin,
     );
+  }
+
+  /// "RELIANCE FRESH" → "Reliance Fresh". Banks shout; a ledger should not.
+  /// Short words stay as they are, since they are usually initials.
+  static String prettify(String label) {
+    if (label.contains('@') || label.contains('••')) return label;
+    if (label != label.toUpperCase()) return label;
+    return label
+        .split(' ')
+        .map((w) => w.length <= 3 ? w : w[0] + w.substring(1).toLowerCase())
+        .join(' ');
   }
 }

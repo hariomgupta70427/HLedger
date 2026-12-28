@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import '../../core/constants/app_constants.dart';
 import '../../models/task.dart';
 import '../../models/transaction.dart';
+import '../ledger_preferences.dart';
 import 'auth_service.dart';
 
 /// Reads and writes the signed-in user's ledger under
@@ -42,14 +43,29 @@ class FirestoreService {
     return saved;
   }
 
+  /// Saves many entries at once. A batch lands whole or not at all, so an
+  /// import cannot be left half done.
+  static Future<void> addTransactions(List<Transaction> entries) async {
+    final uid = _requireUid();
+    final target = _collection(AppConstants.transactionsCollection);
+    for (var start = 0; start < entries.length; start += 400) {
+      final batch = _db.batch();
+      for (final entry in entries.skip(start).take(400)) {
+        final ref = target.doc();
+        batch.set(ref, entry.copyWith(id: ref.id, userId: uid).toFirestore());
+      }
+      _push(batch.commit(), 'import your history');
+    }
+  }
+
   static Future<Transaction> updateTransaction(Transaction transaction) async {
     final uid = _requireUid();
     final saved = transaction.copyWith(userId: uid);
 
     _push(
-      _collection(AppConstants.transactionsCollection)
-          .doc(transaction.id)
-          .set(saved.toFirestore()),
+      _collection(
+        AppConstants.transactionsCollection,
+      ).doc(transaction.id).set(saved.toFirestore()),
       'update transaction',
     );
     return saved;
@@ -82,7 +98,9 @@ class FirestoreService {
     final saved = task.copyWith(userId: uid);
 
     _push(
-      _collection(AppConstants.tasksCollection).doc(task.id).set(saved.toFirestore()),
+      _collection(
+        AppConstants.tasksCollection,
+      ).doc(task.id).set(saved.toFirestore()),
       'update task',
     );
     return saved;
@@ -132,16 +150,47 @@ class FirestoreService {
     await _db.collection(AppConstants.usersCollection).doc(uid).delete();
   }
 
+  // ── Settings ──
+  //
+  // On the user's own document, which deleting the account already removes.
+
+  /// Null when none are stored. Throws when that cannot be known, which offline
+  /// must not be mistaken for.
+  static Future<LedgerPreferences?> loadPreferences() async {
+    final doc = await _userDoc().get();
+    if (!doc.exists && doc.metadata.isFromCache) {
+      throw StateError('Settings not fetched yet');
+    }
+    final stored = doc.data()?[_preferences];
+    return stored is Map
+        ? LedgerPreferences.fromJson(Map<String, dynamic>.from(stored))
+        : null;
+  }
+
+  static void savePreferences(LedgerPreferences preferences) => _push(
+    // Replaces the whole field: merging inside it would keep removed limits.
+    _userDoc().set({
+      _preferences: preferences.toJson(),
+    }, SetOptions(mergeFields: [_preferences])),
+    'save your settings',
+  );
+
+  static const _preferences = 'preferences';
+
+  static DocumentReference<Map<String, dynamic>> _userDoc() =>
+      _db.collection(AppConstants.usersCollection).doc(_requireUid());
+
   static String _requireUid() {
     final uid = AuthService.currentUserId;
     if (uid == null) throw Exception('Not signed in');
     return uid;
   }
 
-  static CollectionReference<Map<String, dynamic>> _collection(String name) => _db
-      .collection(AppConstants.usersCollection)
-      .doc(_requireUid())
-      .collection(name);
+  static CollectionReference<Map<String, dynamic>> _collection(String name) =>
+      _db
+          .collection(AppConstants.usersCollection)
+          .doc(_requireUid())
+          .collection(name);
 
   static Stream<List<T>> _watch<T>(
     String name,
@@ -152,7 +201,10 @@ class FirestoreService {
     return _collection(name)
         .orderBy(_createdAt, descending: true)
         .snapshots()
-        .map((snapshot) => snapshot.docs.map((doc) => parse(_decode(doc))).toList());
+        .map(
+          (snapshot) =>
+              snapshot.docs.map((doc) => parse(_decode(doc))).toList(),
+        );
   }
 
   /// Firestore returns dates as [Timestamp]s, while the models parse ISO-8601
@@ -207,7 +259,6 @@ class FirestoreService {
               'Confirm it exists for this project.';
       }
     }
-    return 'Could not $action. Changes are saved on this device and will '
-        'retry.';
+    return 'Could not $action. Please try again.';
   }
 }

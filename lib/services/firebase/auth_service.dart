@@ -1,4 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -46,9 +47,12 @@ class AuthService {
 
   static FirebaseAuth get _auth => FirebaseAuth.instance;
 
-  static User? get currentUser => _auth.currentUser;
-  static String? get currentUserId => _auth.currentUser?.uid;
-  static bool get isAuthenticated => _auth.currentUser != null;
+  /// Null rather than a crash when Firebase could not start, so a broken
+  /// install still reaches the sign-in screen.
+  static User? get currentUser =>
+      Firebase.apps.isEmpty ? null : _auth.currentUser;
+  static String? get currentUserId => currentUser?.uid;
+  static bool get isAuthenticated => currentUser != null;
 
   /// Emits the current user immediately on subscribe, then on every sign-in and
   /// sign-out. [AppProvider] listens to this to bind and unbind its data streams.
@@ -65,6 +69,14 @@ class AuthService {
 
     final email = user.email ?? '';
     return email.isEmpty ? 'User' : email.split('@').first;
+  }
+
+  /// For greetings. Null without a profile name: greeting someone by the front
+  /// of their email address reads like a form letter.
+  static String? get firstName {
+    if (Firebase.apps.isEmpty) return null;
+    final first = currentUser?.displayName?.trim().split(RegExp(r'\s+')).first;
+    return first == null || first.isEmpty ? null : first;
   }
 
   // ── Email and password ──
@@ -146,9 +158,6 @@ class AuthService {
     if (providers.contains('password')) return 'Email and password';
     return 'Unknown';
   }
-
-  /// Whether the email address has been verified.
-  static bool get isEmailVerified => currentUser?.emailVerified ?? false;
 
   /// When the account was created, if Firebase recorded it.
   static DateTime? get createdAt => currentUser?.metadata.creationTime;

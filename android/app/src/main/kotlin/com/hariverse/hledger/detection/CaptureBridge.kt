@@ -1,59 +1,33 @@
 package com.hariverse.hledger.detection
 
-import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
-import android.util.Log
-import androidx.core.app.NotificationManagerCompat
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.Executors
 
-/**
- * The only way Dart talks to the capture layer.
- *
- * The event channel carries a bare signal, not the payload: the disk queue stays
- * the single record of what was captured, so a notification that arrives while
- * the UI is alive and one that arrives while it is dead travel exactly the same
- * path. That is what makes the live case impossible to get subtly wrong.
- */
+/** The only way the app's Dart code talks to the capture layer. */
 object CaptureBridge {
     private const val METHOD_CHANNEL = "hledger/notification_capture"
     private const val EVENT_CHANNEL = "hledger/notification_capture/events"
-    private const val TAG = "HLedgerCapture"
 
     private var events: EventChannel.EventSink? = null
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private var inboxRequested = false
+    private var sharedText: String? = null
+
+    /** Any app can send text here, and a payment message is never this long. */
+    private const val MAX_SHARED = 2_000
+    private val main = Handler(Looper.getMainLooper())
+    private val background = Executors.newSingleThreadExecutor()
 
     fun register(context: Context, engine: FlutterEngine) {
-        MethodChannel(engine.dartExecutor.binaryMessenger, METHOD_CHANNEL)
-            .setMethodCallHandler { call, result ->
-                when (call.method) {
-                    "isPermissionGranted" -> result.success(isGranted(context))
-                    "openPermissionSettings" -> {
-                        openSettings(context)
-                        result.success(null)
-                    }
-                    "drain" -> result.success(CaptureStore.drain(context))
-                    "acknowledge" -> {
-                        val keys = call.argument<List<String>>("keys").orEmpty()
-                        CaptureStore.acknowledge(context, keys.toSet())
-                        result.success(null)
-                    }
-                    "skippedSources" -> result.success(CaptureStore.skipped(context))
-                    "clearSkippedSources" -> {
-                        CaptureStore.clearSkipped(context)
-                        result.success(null)
-                    }
-                    else -> result.notImplemented()
-                }
-            }
-
-        EventChannel(engine.dartExecutor.binaryMessenger, EVENT_CHANNEL)
+        val messenger = engine.dartExecutor.binaryMessenger
+        MethodChannel(messenger, METHOD_CHANNEL)
+            .setMethodCallHandler { call, result -> handle(context, call, result) }
+        EventChannel(messenger, EVENT_CHANNEL)
             .setStreamHandler(object : EventChannel.StreamHandler {
                 override fun onListen(arguments: Any?, sink: EventChannel.EventSink?) {
                     events = sink
@@ -65,54 +39,87 @@ object CaptureBridge {
             })
     }
 
-    /** Tells Dart the queue grew. A no-op when nothing is listening. */
-    fun notifyCaptured() {
-        val sink = events ?: return
-        mainHandler.post {
-            try {
-                sink.success(true)
-            } catch (e: Exception) {
-                Log.w(TAG, "Could not signal Dart", e)
-            }
-        }
-    }
-
-    fun isGranted(context: Context): Boolean = try {
-        NotificationManagerCompat.getEnabledListenerPackages(context)
-            .contains(context.packageName)
-    } catch (e: Exception) {
-        Log.e(TAG, "Permission check failed", e)
-        false
-    }
-
     /**
-     * Notification access cannot be granted by a dialog — only the user can turn
-     * it on in Settings. On API 30+ Android can open this app's own entry
-     * directly, which is a far shorter path than a list of every installed app.
+     * Must be called when the Activity's engine goes away. Pressing back destroys
+     * it without cancelling the stream, and signalling that dead engine was one
+     * reason alerts went quiet until the next launch.
      */
-    private fun openSettings(context: Context) {
-        val component = ComponentName(context, NotificationCaptureService::class.java)
-        val intents = mutableListOf<Intent>()
+    fun unregister() {
+        events = null
+    }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            intents.add(
-                Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
-                    Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
-                    component.flattenToString(),
-                )
-            )
-        }
-        intents.add(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+    /** Tells the running app to read the queue. False when nothing is running. */
+    fun nudge(): Boolean {
+        val sink = events ?: return false
+        main.post { sink.success(true) }
+        return true
+    }
 
-        for (intent in intents) {
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            try {
-                context.startActivity(intent)
-                return
-            } catch (e: Exception) {
-                Log.w(TAG, "Could not open ${intent.action}", e)
+    fun requestInbox() {
+        inboxRequested = true
+        nudge()
+    }
+
+    /** Kept in memory only, until the app reads it once. */
+    fun offerShared(text: String?) {
+        sharedText = text?.trim()?.take(MAX_SHARED)?.ifEmpty { null }
+    }
+
+    private fun handle(context: Context, call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "isPermissionGranted" -> result.success(DetectionHealth.hasNotificationAccess(context))
+            "health" -> result.success(DetectionHealth.read(context))
+            "drain" -> result.success(CaptureStore.drain(context))
+            "decisions" -> result.success(CaptureStore.decisions(context))
+            "scheduleSelfTest" -> result.success(SelfTestReceiver.schedule(context))
+            "takeInboxLaunch" -> {
+                result.success(inboxRequested)
+                inboxRequested = false
+            }
+            "takeSharedText" -> {
+                result.success(sharedText)
+                sharedText = null
+            }
+            "smsHistory" -> {
+                val since = call.argument<Number>("since")?.toLong() ?: 0L
+                background.execute {
+                    val messages = SmsHistory.read(context, since)
+                    main.post { result.success(messages) }
+                }
+            }
+            else -> {
+                when (call.method) {
+                    "openPermissionSettings" -> DetectionHealth.openNotificationAccess(context)
+                    "openBatterySettings" -> DetectionHealth.openBattery(context)
+                    "openAutostartSettings" -> DetectionHealth.openAutostart(context)
+                    "ensureListening" ->
+                        if (DetectionHealth.hasNotificationAccess(context)) {
+                            NotificationCaptureService.rebind(context)
+                        }
+                    "startSession" -> CaptureStore.startSession(context)
+                    "endSession" -> {
+                        sharedText = null
+                        CaptureStore.endSession(
+                            context, erase = call.argument<Boolean>("erase") ?: false,
+                        )
+                    }
+                    "cancelAlerts" -> ids(call).forEach { AlertNotifier.cancel(context, it) }
+                    "acknowledge" -> CaptureStore.acknowledge(context, ids(call))
+                    "clearDecisions" -> CaptureStore.clearDecisions(context, ids(call))
+                    "postAlert" -> AlertNotifier.post(
+                        context,
+                        call.argument<String>("id").orEmpty(),
+                        call.argument<String>("title").orEmpty(),
+                        call.argument<String>("body").orEmpty(),
+                        actionable = call.argument<Boolean>("actionable") ?: true,
+                    )
+                    else -> return result.notImplemented()
+                }
+                result.success(null)
             }
         }
-        Log.e(TAG, "No notification-access settings screen available")
     }
+
+    private fun ids(call: MethodCall): Set<String> =
+        call.argument<List<String>>("ids").orEmpty().toSet()
 }

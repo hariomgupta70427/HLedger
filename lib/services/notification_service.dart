@@ -4,11 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:timezone/data/latest.dart' as tzdata;
-import 'upi_parser.dart';
 
-/// Payload marking a "transaction detected" alert, so a tap can be routed to
-/// the review inbox rather than silently doing nothing.
-const String kTransactionDetectedPayload = 'txn_detected';
+/// Payload of the evening reminder, whose tap opens the daily brief.
+const String kEveningPayload = 'evening_brief';
 
 /// How precisely a reminder could actually be scheduled.
 ///
@@ -40,7 +38,6 @@ class NotificationService {
   NotificationService._internal();
 
   static const String _reminderChannelId = 'hledger_task_reminders';
-  static const String _detectionChannelId = 'hledger_txn_detected';
 
   static final StreamController<String> _taps =
       StreamController<String>.broadcast();
@@ -73,20 +70,20 @@ class NotificationService {
 
     // 1. Initialize timezone database FIRST
     tzdata.initializeTimeZones();
-    
+
     // 2. Set local timezone using IANA name
     _setLocalTimezone();
 
     // 3. Platform-specific initialization settings
     const AndroidInitializationSettings androidSettings =
-        AndroidInitializationSettings('@mipmap/ic_launcher');
+        AndroidInitializationSettings('@drawable/ic_stat_hledger');
 
     const DarwinInitializationSettings iosSettings =
         DarwinInitializationSettings(
-      requestAlertPermission: true,
-      requestBadgePermission: true,
-      requestSoundPermission: true,
-    );
+          requestAlertPermission: true,
+          requestBadgePermission: true,
+          requestSoundPermission: true,
+        );
 
     const InitializationSettings initSettings = InitializationSettings(
       android: androidSettings,
@@ -113,8 +110,8 @@ class NotificationService {
     // 7. Capture a tap that launched the app from cold, before any listener
     // could exist.
     try {
-      final launch =
-          await _notificationsPlugin.getNotificationAppLaunchDetails();
+      final launch = await _notificationsPlugin
+          .getNotificationAppLaunchDetails();
       if (launch?.didNotificationLaunchApp ?? false) {
         _launchPayload = launch?.notificationResponse?.payload;
       }
@@ -123,31 +120,30 @@ class NotificationService {
     }
 
     _initialized = true;
-    debugPrint('✅ NotificationService initialized (permissions=$_permissionsGranted)');
+    debugPrint(
+      '✅ NotificationService initialized (permissions=$_permissionsGranted)',
+    );
   }
 
   Future<void> _createChannels() async {
     if (!Platform.isAndroid) return;
-    final android = _notificationsPlugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
+    final android = _notificationsPlugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
     if (android == null) return;
 
     try {
-      await android.createNotificationChannel(const AndroidNotificationChannel(
-        _reminderChannelId,
-        'Task Reminders',
-        description: 'Reminders for your tasks and deadlines',
-        importance: Importance.max,
-        playSound: true,
-        enableVibration: true,
-      ));
-      await android.createNotificationChannel(const AndroidNotificationChannel(
-        _detectionChannelId,
-        'Transaction Alerts',
-        description: 'Alerts when a new bank/UPI transaction is detected',
-        importance: Importance.high,
-        playSound: true,
-      ));
+      await android.createNotificationChannel(
+        const AndroidNotificationChannel(
+          _reminderChannelId,
+          'Task Reminders',
+          description: 'Reminders for your tasks and deadlines',
+          importance: Importance.max,
+          playSound: true,
+          enableVibration: true,
+        ),
+      );
     } catch (e) {
       debugPrint('⚠️ Channel setup failed: $e');
     }
@@ -218,8 +214,10 @@ class NotificationService {
     if (!Platform.isAndroid) return true;
 
     final AndroidFlutterLocalNotificationsPlugin? androidPlugin =
-        _notificationsPlugin.resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>();
+        _notificationsPlugin
+            .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin
+            >();
 
     if (androidPlugin == null) return false;
 
@@ -234,7 +232,9 @@ class NotificationService {
     // a reminder is actually set, and only when it turns out to be needed.
 
     if (!notifGranted) {
-      debugPrint('❌ Notification permission DENIED — notifications will not work');
+      debugPrint(
+        '❌ Notification permission DENIED — notifications will not work',
+      );
     }
 
     return notifGranted;
@@ -255,8 +255,10 @@ class NotificationService {
   /// time, so it is checked per schedule rather than assumed once.
   Future<bool> canScheduleExactReminders() async {
     if (!Platform.isAndroid) return true;
-    final android = _notificationsPlugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
+    final android = _notificationsPlugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
     if (android == null) return false;
     try {
       return await android.canScheduleExactNotifications() ?? false;
@@ -268,8 +270,10 @@ class NotificationService {
 
   /// Sends the user to the system screen where exact alarms can be allowed.
   Future<void> requestExactReminders() async {
-    final android = _notificationsPlugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
+    final android = _notificationsPlugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
     try {
       await android?.requestExactAlarmsPermission();
     } catch (e) {
@@ -295,7 +299,7 @@ class NotificationService {
     // Skip if in the past
     final now = DateTime.now();
     if (scheduledDate.isBefore(now)) {
-      debugPrint('⚠️ Skip (past): $title @ $scheduledDate');
+      debugPrint('⚠️ Skip (past): id=$id @ $scheduledDate');
       return ReminderPrecision.failed;
     }
 
@@ -312,12 +316,12 @@ class NotificationService {
     // Re-verify it's in the future after TZ conversion
     final nowTZ = tz.TZDateTime.now(tz.local);
     if (!scheduledTZ.isAfter(nowTZ)) {
-      debugPrint('⚠️ Skip (TZ past): $title @ $scheduledTZ (now=$nowTZ)');
+      debugPrint('⚠️ Skip (TZ past): id=$id @ $scheduledTZ (now=$nowTZ)');
       return ReminderPrecision.failed;
     }
 
     final deltaMinutes = scheduledTZ.difference(nowTZ).inMinutes;
-    debugPrint('📅 Scheduling: "$title" in $deltaMinutes min ($scheduledTZ)');
+    debugPrint('📅 Scheduling id=$id in $deltaMinutes min ($scheduledTZ)');
 
     // Notification details — HIGH importance, default sound for reliability
     const androidDetails = AndroidNotificationDetails(
@@ -372,7 +376,7 @@ class NotificationService {
         );
 
         if (await _isPending(id)) {
-          debugPrint('✅ Scheduled exactly: "$title" (id=$id)');
+          debugPrint('✅ Scheduled exactly: id=$id');
           return ReminderPrecision.exact;
         }
       } catch (e) {
@@ -397,7 +401,7 @@ class NotificationService {
         payload: 'task_$id',
       );
       if (await _isPending(id)) {
-        debugPrint('✅ Scheduled approximately: "$title" (id=$id)');
+        debugPrint('✅ Scheduled approximately: id=$id');
         return ReminderPrecision.approximate;
       }
       debugPrint('❌ Schedule reported success but nothing is pending');
@@ -434,96 +438,35 @@ class NotificationService {
     debugPrint('🗑️ Cancelled all notifications');
   }
 
-  /// Show a notification immediately (for testing or fallback)
-  Future<void> showImmediateNotification({
-    required int id,
-    required String title,
-    required String body,
-  }) async {
+  static const _eveningId = 199001;
+
+  /// A daily nudge to look over the day. The wording is fixed because it is
+  /// scheduled ahead: any figure in it would be out of date by the evening.
+  Future<void> scheduleEveningReminder() async {
     if (!_initialized) await initialize();
-
-    const androidDetails = AndroidNotificationDetails(
-      _reminderChannelId,
-      'Task Reminders',
-      channelDescription: 'Reminders for your tasks and deadlines',
-      importance: Importance.max,
-      priority: Priority.high,
-      playSound: true,
-      visibility: NotificationVisibility.public,
-      category: AndroidNotificationCategory.alarm,
+    final now = tz.TZDateTime.now(tz.local);
+    var at = tz.TZDateTime(tz.local, now.year, now.month, now.day, 21);
+    if (!at.isAfter(now)) at = at.add(const Duration(days: 1));
+    await _notificationsPlugin.zonedSchedule(
+      _eveningId,
+      'Close the day',
+      'See what today cost and clear anything waiting for review.',
+      at,
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          _reminderChannelId,
+          'Task Reminders',
+          channelDescription: 'Reminders for your tasks and deadlines',
+        ),
+      ),
+      uiLocalNotificationDateInterpretation:
+          UILocalNotificationDateInterpretation.absoluteTime,
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      matchDateTimeComponents: DateTimeComponents.time,
+      payload: kEveningPayload,
     );
-
-    const iosDetails = DarwinNotificationDetails(
-      presentAlert: true,
-      presentBadge: true,
-      presentSound: true,
-    );
-
-    const details = NotificationDetails(
-      android: androidDetails,
-      iOS: iosDetails,
-    );
-
-    await _notificationsPlugin.show(id, title, body, details);
-    debugPrint('✅ Immediate notification: "$title"');
   }
 
-  /// Show an immediate "transaction detected" notification for an auto-detected
-  /// UPI/bank SMS. Safe to call from a background isolate — it self-initializes.
-  ///
-  /// Uses a dedicated channel so users can silence transaction alerts separately
-  /// from task reminders.
-  Future<void> showTransactionDetected(UpiParseResult parsed) async {
-    if (!_initialized) await initialize();
-
-    final isExpense = parsed.transactionType == 'expense';
-    final amount = parsed.amount == parsed.amount.roundToDouble()
-        ? parsed.amount.toStringAsFixed(0)
-        : parsed.amount.toStringAsFixed(2);
-    final who = parsed.displayLabel;
-    final title = isExpense
-        ? '₹$amount paid'
-        : '₹$amount received';
-    final body = '$who • Tap to review and add to your Khaata';
-
-    const androidDetails = AndroidNotificationDetails(
-      _detectionChannelId,
-      'Transaction Alerts',
-      channelDescription: 'Alerts when a new bank/UPI transaction is detected',
-      importance: Importance.high,
-      priority: Priority.high,
-      playSound: true,
-      enableVibration: true,
-      autoCancel: true,
-      visibility: NotificationVisibility.private,
-    );
-
-    const iosDetails = DarwinNotificationDetails(
-      presentAlert: true,
-      presentBadge: true,
-      presentSound: true,
-    );
-
-    const details = NotificationDetails(android: androidDetails, iOS: iosDetails);
-
-    // Unique-ish id per detection so alerts stack rather than overwrite.
-    final id = 200000 + (DateTime.now().millisecondsSinceEpoch % 100000);
-    await _notificationsPlugin.show(id, title, body, details,
-        payload: kTransactionDetectedPayload);
-    debugPrint('✅ Transaction alert shown: "$title"');
-  }
-
-  /// Get all pending (scheduled) notifications
-  Future<List<PendingNotificationRequest>> getPendingNotifications() async {
-    return await _notificationsPlugin.pendingNotificationRequests();
-  }
-
-  /// Debug helper: log all pending notifications
-  Future<void> debugLogPending() async {
-    final pending = await getPendingNotifications();
-    debugPrint('📋 Pending notifications (${pending.length}):');
-    for (final p in pending) {
-      debugPrint('   #${p.id}: ${p.title} — ${p.body}');
-    }
-  }
+  Future<void> cancelEveningReminder() =>
+      _notificationsPlugin.cancel(_eveningId);
 }

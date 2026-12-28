@@ -1,148 +1,117 @@
 import 'package:flutter/material.dart';
 import 'package:home_widget/home_widget.dart';
-import '../models/transaction.dart';
-import '../models/task.dart';
+import 'package:intl/intl.dart';
 
-/// Bridge between Flutter app data and native Android home screen widgets.
-///
-/// Pushes latest expense, task, and note data to SharedPreferences
-/// via [HomeWidget], then requests widget updates on the native side.
+import '../core/format/money.dart';
+import '../core/theme/palette.dart';
+import '../models/task.dart';
+import 'appearance.dart';
+import 'insights_engine.dart';
+
+/// Pushes current figures to the Android home screen widgets.
 class HomeWidgetService {
   HomeWidgetService._();
 
-  static const String _appGroupId = 'com.hariverse.hledger';
-
-  /// Initialize the home_widget package.
-  static Future<void> initialize() async {
-    try {
-      await HomeWidget.setAppGroupId(_appGroupId);
-      debugPrint('🏠 HomeWidget service initialized');
-    } catch (e) {
-      debugPrint('❌ HomeWidget init failed: $e');
+  /// The figure the user chose, or the nearest one there is without a budget.
+  static ({String caption, double amount, double? level}) widgetLead(
+    LedgerInsights i,
+    WidgetFigure figure,
+  ) {
+    final safe = i.safeToSpend;
+    final budget = i.budget;
+    final spent = (caption: 'Spent today', amount: i.spentToday, level: null);
+    switch (figure) {
+      case WidgetFigure.spent:
+        return spent;
+      case WidgetFigure.month:
+        if (budget == null || budget <= 0) return spent;
+        final left = budget - i.monthSpent;
+        return (
+          caption: left < 0 ? 'Over budget by' : 'Left this month',
+          amount: left.abs(),
+          level: (left / budget).clamp(0.0, 1.0),
+        );
+      case WidgetFigure.today:
+        if (safe == null) return spent;
+        final allowance = i.allowanceToday ?? 0;
+        return (
+          caption: safe < 0 ? 'Over for today' : 'Left for today',
+          amount: safe.abs(),
+          level: allowance <= 0 ? 0 : (safe / allowance).clamp(0.0, 1.0),
+        );
     }
   }
 
-  /// Push expense data to the Expense widget.
-  static Future<void> updateExpenseWidget({
-    required List<Transaction> transactions,
-  }) async {
-    try {
-      final now = DateTime.now();
-      final todayStart = DateTime(now.year, now.month, now.day);
-      final monthStart = DateTime(now.year, now.month, 1);
-
-      double todaySpend = 0;
-      double monthSpend = 0;
-      double monthIncome = 0;
-      final recentExpenses = <String>[];
-
-      for (final t in transactions) {
-        if (!t.isIncome) {
-          if (t.timestamp.isAfter(todayStart)) {
-            todaySpend += t.amount;
-          }
-          if (t.timestamp.isAfter(monthStart)) {
-            monthSpend += t.amount;
-          }
-          if (recentExpenses.length < 3) {
-            recentExpenses.add(
-              '${t.category} · ₹${t.amount.toStringAsFixed(0)}',
-            );
-          }
-        } else {
-          if (t.timestamp.isAfter(monthStart)) {
-            monthIncome += t.amount;
-          }
-        }
-      }
-
-      await HomeWidget.saveWidgetData('today_spend', '₹${todaySpend.toStringAsFixed(0)}');
-      await HomeWidget.saveWidgetData('month_spend', '₹${monthSpend.toStringAsFixed(0)}');
-      await HomeWidget.saveWidgetData('month_income', '₹${monthIncome.toStringAsFixed(0)}');
-
-      for (int i = 0; i < 3; i++) {
-        final key = 'last_txn_${i + 1}';
-        final value = i < recentExpenses.length ? recentExpenses[i] : '';
-        await HomeWidget.saveWidgetData(key, value);
-      }
-
-      await HomeWidget.updateWidget(
-        androidName: 'ExpenseWidgetReceiver',
-      );
-
-      debugPrint('💰 Expense widget updated');
-    } catch (e) {
-      debugPrint('❌ Failed to update expense widget: $e');
+  static Map<String, Color> widgetColors(Appearance look) {
+    if (look.widgetLook == WidgetLook.app) {
+      final deep = look.rang.deep;
+      const white = Color(0xFFFFFFFF);
+      return {
+        'canvas': deep,
+        'raised': Color.lerp(deep, white, 0.18)!,
+        'ink': white,
+        'quiet': Color.lerp(deep, white, 0.86)!,
+        'accent': white,
+        'on_accent': deep,
+      };
     }
+    final c = Palette.of(
+      look.rang,
+      look.widgetLook == WidgetLook.dark ? Brightness.dark : Brightness.light,
+    );
+    return {
+      'canvas': c.isDark ? c.background : c.surface,
+      'raised': c.surface2,
+      'ink': c.ink,
+      'quiet': c.quiet,
+      'accent': c.accent,
+      'on_accent': c.onAccent,
+    };
   }
 
-  /// Push task data to the Tasks widget.
-  static Future<void> updateTasksWidget({
+  static Future<void> updateAll({
+    required LedgerInsights insights,
     required List<Task> tasks,
   }) async {
     try {
-      final pending = tasks.where((t) => !t.completed).toList();
-      final completed = tasks.where((t) => t.completed).length;
+      final open = tasks.where((t) => !t.completed).toList();
 
-      await HomeWidget.saveWidgetData('pending_tasks', '${pending.length}');
-      await HomeWidget.saveWidgetData('completed_tasks', '$completed');
+      final look = Appearance.instance;
+      final colors = widgetColors(look);
+      String money(double v) =>
+          look.widgetHidesAmounts ? '••••' : Money.rupees(v);
+      final lead = widgetLead(insights, look.widgetFigure);
 
-      // Save up to 5 pending tasks
-      for (int i = 0; i < 5; i++) {
-        final titleKey = 'task_${i + 1}';
-        final priKey = 'task_pri_${i + 1}';
-        if (i < pending.length) {
-          await HomeWidget.saveWidgetData(titleKey, pending[i].title);
-          await HomeWidget.saveWidgetData(priKey, pending[i].priority);
-        } else {
-          await HomeWidget.saveWidgetData(titleKey, '');
-          await HomeWidget.saveWidgetData(priKey, 'low');
-        }
+      final values = <String, String>{
+        // Lets the widget tell yesterday's figures from today's.
+        'as_of': DateFormat('yyyy-MM-dd', 'en_US').format(insights.now),
+        'lead_caption': lead.caption,
+        'lead_figure': money(lead.amount),
+        'lead_level': lead.level?.toStringAsFixed(3) ?? '',
+        'month_spend': money(insights.monthSpent),
+        'month_income': money(insights.monthReceived),
+        for (final MapEntry(:key, :value) in colors.entries)
+          'w_$key': '#${value.toARGB32().toRadixString(16).padLeft(8, '0')}',
+        'pending_tasks': '${open.length}',
+        for (var i = 0; i < 5; i++) ...{
+          'task_${i + 1}': i < open.length ? open[i].title : '',
+          'task_pri_${i + 1}': i < open.length ? open[i].priority : 'low',
+        },
+      };
+      for (final entry in values.entries) {
+        await HomeWidget.saveWidgetData(entry.key, entry.value);
       }
-
-      await HomeWidget.updateWidget(
-        androidName: 'TasksWidgetReceiver',
-      );
-
-      debugPrint('📋 Tasks widget updated');
+      for (final receiver in const [
+        'ExpenseWidgetReceiver',
+        'TasksWidgetReceiver',
+        'QuickNoteWidgetReceiver',
+      ]) {
+        await HomeWidget.updateWidget(
+          qualifiedAndroidName: 'com.hariverse.hledger.widget.$receiver',
+        );
+      }
     } catch (e) {
-      debugPrint('❌ Failed to update tasks widget: $e');
+      debugPrint('Home widgets not updated: $e');
     }
-  }
-
-  /// Push note data to the Quick Note widget.
-  static Future<void> updateQuickNoteWidget({
-    required List<Task> tasks,
-  }) async {
-    try {
-      // Quick notes are tasks with description == 'Quick Note'
-      final notes = tasks.where(
-        (t) => t.description == 'Quick Note',
-      ).toList();
-
-      final recentNote = notes.isNotEmpty ? notes.first.title : '';
-      final noteCount = notes.length;
-
-      await HomeWidget.saveWidgetData('recent_note', recentNote);
-      await HomeWidget.saveWidgetData('note_count', '$noteCount');
-
-      await HomeWidget.updateWidget(
-        androidName: 'QuickNoteWidgetReceiver',
-      );
-
-      debugPrint('📝 Quick Note widget updated');
-    } catch (e) {
-      debugPrint('❌ Failed to update quick note widget: $e');
-    }
-  }
-
-  /// Update all three widgets at once.
-  static Future<void> updateAllWidgets({
-    required List<Transaction> transactions,
-    required List<Task> tasks,
-  }) async {
-    await updateExpenseWidget(transactions: transactions);
-    await updateTasksWidget(tasks: tasks);
-    await updateQuickNoteWidget(tasks: tasks);
   }
 }

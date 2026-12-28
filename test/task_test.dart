@@ -2,13 +2,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hledger/models/task.dart';
 
 Task _task({String id = 'abc123', bool reminder = true, DateTime? at}) => Task(
-      id: id,
-      userId: 'u1',
-      title: 'Pay rent',
-      reminder: reminder,
-      reminderTime: at,
-      createdAt: DateTime(2026, 8, 20, 10),
-    );
+  id: id,
+  userId: 'u1',
+  title: 'Pay rent',
+  reminder: reminder,
+  reminderTime: at,
+  createdAt: DateTime(2026, 8, 20, 10),
+);
 
 void main() {
   group('notificationId', () {
@@ -17,8 +17,10 @@ void main() {
     });
 
     test('differs between documents', () {
-      expect(_task(id: 'abc123').notificationId,
-          isNot(_task(id: 'abc124').notificationId));
+      expect(
+        _task(id: 'abc123').notificationId,
+        isNot(_task(id: 'abc124').notificationId),
+      );
     });
 
     test('fits in a Java int, which is what AlarmManager receives', () {

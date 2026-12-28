@@ -1,0 +1,69 @@
+@font-face{font-family:Anek;src:url(/fonts/anek-regular.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:Anek;src:url(/fonts/anek-semibold.woff2) format("woff2");font-weight:600;font-display:swap}
+@font-face{font-family:Anek;src:url(/fonts/anek-bold.woff2) format("woff2");font-weight:700;font-display:swap}
+@font-face{font-family:Anek;src:url(/fonts/anek-devanagari.woff2) format("woff2");font-weight:400;font-display:swap;unicode-range:U+0900-097F,U+200C-200D}
+@font-face{font-family:Anek;src:url(/fonts/anek-devanagari-semibold.woff2) format("woff2");font-weight:600;font-display:swap;unicode-range:U+0900-097F,U+200C-200D}
+@font-face{font-family:Anek;src:url(/fonts/anek-devanagari-semibold.woff2) format("woff2");font-weight:700;font-display:swap;unicode-range:U+0900-097F,U+200C-200D}
+@font-face{font-family:AnekWide;src:url(/fonts/anekwide-bold.woff2) format("woff2");font-weight:700;font-display:swap}
+:root{color-scheme:light dark;--paper:#f2f5f4;--card:#fff;--sunk:#e4eae8;--ink:#0e1b19;--quiet:#4b5b58;--accent:#006a5e;--field:#006a5e;--drained:#dcebe8;--on:#fff;--leaf:34px 34px 34px 6px}
+@media (prefers-color-scheme:dark){:root{--paper:#0d1211;--card:#171e1d;--sunk:#232c2a;--ink:#edf3f1;--quiet:#a5b4b0;--accent:#4fd1b8;--field:#0e7568;--drained:#15302c}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 19px/1.55 Anek,"Noto Sans Devanagari",system-ui,sans-serif}
+main,header,footer{width:min(1120px,100% - 40px);margin-inline:auto}
+a{color:var(--accent);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:8px}
+h1,h2,h3{line-height:1.08;margin:0;text-wrap:balance;font-weight:700}
+h1{font-size:clamp(2.6rem,6.6vw,4.7rem);letter-spacing:-.022em}
+h2{font-size:clamp(1.9rem,4vw,2.9rem);letter-spacing:-.015em}
+h3{font-size:1.35rem;font-weight:600}
+p{margin:.8em 0;max-width:62ch}
+header{display:flex;align-items:center;gap:22px;padding:20px 0;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:11px;font-weight:700;font-size:1.35rem;color:var(--ink);text-decoration:none;margin-right:auto}
+.brand img{width:40px;height:40px;border-radius:11px}
+header a:not(.brand):not(.button){color:var(--ink);text-decoration:none;font-weight:600;padding:10px 0}
+header a:not(.brand):not(.button):hover{color:var(--accent)}
+.button{display:inline-block;background:var(--field);color:#fff;font-weight:600;font-size:1.1rem;text-decoration:none;padding:15px 28px;border-radius:40px;transition:transform .25s cubic-bezier(.2,1.6,.4,1)}
+.button:hover{transform:scale(1.03)}.button:active{transform:scale(.97)}
+.hero{display:grid;grid-template-columns:1fr minmax(320px,430px);gap:clamp(32px,6vw,84px);align-items:center;padding:clamp(28px,6vw,76px) 0 clamp(56px,9vw,110px)}
+.hero p{font-size:1.25rem;color:var(--quiet)}
+.hero .fine{font-size:1rem;margin-top:14px}
+/* The tank: today's money as a level that falls */
+.tank{position:relative;height:430px;border-radius:48px 48px 48px 9px;overflow:hidden;background:var(--drained);color:var(--ink);touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.tank .face{position:absolute;inset:0;padding:30px 32px;display:flex;flex-direction:column}
+.tank .water{background:var(--field);color:#fff;clip-path:var(--surface,inset(32% 0 0 0))}
+.tank strong{font:700 clamp(3.6rem,11vw,5.2rem)/1.05 AnekWide,Anek,sans-serif;letter-spacing:-.03em;margin:6px 0 10px;font-variant-numeric:tabular-nums}
+.tank .what{font-weight:600;font-size:1.3rem}
+.tank .then{font-size:1.1rem;max-width:22ch}
+.tank input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;margin:0}
+.tank:focus-within{outline:3px solid var(--accent);outline-offset:4px}
+.rail{margin-top:auto;height:12px;border-radius:6px;background:rgb(127 127 127/.28);position:relative}
+.rail i{position:absolute;inset:0 auto 0 0;width:var(--spent,0%);border-radius:6px;background:currentColor}
+.rail+span{font-size:1rem;margin-top:10px}
+section{padding:clamp(44px,7vw,88px) 0}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:clamp(28px,6vw,80px);align-items:center}
+.alert{background:var(--sunk);border-radius:22px;padding:18px 22px;font-size:1.05rem;color:var(--quiet);max-width:440px}
+.alert b{color:var(--ink)}
+.became{background:var(--card);border-radius:var(--leaf);padding:20px 24px;margin:-10px 0 0 auto;max-width:420px;display:flex;justify-content:space-between;gap:18px;align-items:center;position:relative}
+.became small{display:block;color:var(--quiet);font-size:1rem}
+.became b{font:700 1.7rem AnekWide,Anek,sans-serif}
+.screens{display:grid;grid-template-columns:repeat(3,1fr);gap:clamp(20px,3.4vw,44px);margin-top:44px}
+.screens figure{margin:0}.screens figure:nth-child(2){margin-top:64px}
+.screens img{width:100%;height:auto;display:block;border-radius:30px;border:1px solid var(--sunk)}
+figcaption{padding-top:16px;color:var(--quiet)}figcaption b{display:block;color:var(--ink);font-size:1.25rem;font-weight:600}
+.scroll{overflow-x:auto;margin-top:26px}
+table{border-collapse:collapse;width:100%;min-width:520px}
+th,td{text-align:left;padding:15px 18px 15px 0;border-bottom:1px solid var(--sunk);vertical-align:top}
+th{font-weight:600}thead th{color:var(--quiet);font-weight:400}
+details{border-bottom:1px solid var(--sunk)}
+summary{cursor:pointer;font-weight:600;font-size:1.25rem;padding:18px 0;list-style-position:outside}
+details p{margin-top:0;padding-bottom:12px;color:var(--quiet)}
+.end{background:var(--field);color:#fff;border-radius:60px 60px 60px 11px;padding:clamp(36px,7vw,84px);margin-bottom:60px}
+.end p{color:#fff}.end .button{background:#fff;color:#006a5e}
+.article{max-width:740px}.article h2{margin-top:1.6em;font-size:1.85rem}.article h1{font-size:clamp(2.3rem,5.4vw,3.6rem);margin-top:32px}
+.article li{margin:.45em 0}
+footer{border-top:1px solid var(--sunk);padding:30px 0 60px;color:var(--quiet);font-size:1rem}
+footer nav{display:flex;flex-wrap:wrap;gap:6px 24px;margin-bottom:12px}footer nav a{padding:8px 0}
+@media (max-width:820px){body{font-size:18px}.hero,.split{grid-template-columns:1fr}.tank{height:380px}.screens{grid-template-columns:1fr;max-width:350px;margin-inline:auto}.screens figure:nth-child(2){margin-top:0}header .hide{display:none}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.button{transition:none}}
+.rail i::after{content:"";position:absolute;right:-15px;top:-9px;width:30px;height:30px;border-radius:50%;background:currentColor}

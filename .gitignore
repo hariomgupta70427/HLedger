@@ -1,154 +1,63 @@
-# Flutter and Dart
+# Flutter and Dart. pubspec.lock is committed on purpose: this is an app, and
+# every build should resolve the same versions.
 .dart_tool/
 .flutter-plugins
 .flutter-plugins-dependencies
 .packages
-# pubspec.lock is deliberately NOT ignored. This is an application, not a
-# library: Dart's guidance is that apps commit the lock so every build resolves
-# identical versions. Ignoring it let CI resolve a different google_sign_in than
-# the one verified locally, which produced a lint failure that could not be
-# reproduced on a developer machine.
 build/
 coverage/
-*.app
-*.apk
-*.jks
-*.keystore
-*.p12
-*.ipa
-*.dSYM.zip
-
-# IDE and Editor
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
-.DS_Store
-*.iml
-.project
-.classpath
-.c9/
-*.launch
-.settings/
-*.sublime-workspace
-*.sublime-project
+doc/api/
 
 # Android
 android/.gradle/
-android/.gradle
-android/local.properties
+android/.kotlin/
 android/build/
+android/local.properties
+android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
 android/app/debug/
 android/app/release/
-android/gradle/wrapper/gradle-wrapper.properties
-android/.android
-android/key.properties
-android/app/upload-keystore.jks
-
-# iOS
-ios/.symlinks/
-ios/.generated/
-ios/Flutter/Flutter.framework
-ios/Flutter/Flutter.podspec
-ios/Flutter/Generated.xcconfig
-ios/Flutter/ephemeral/
-ios/Pods/
-ios/Runner.xcworkspace/xcshareddata/xcschemes/Runner.xcscheme
-Podfile.lock
-
-# macOS
-macos/Flutter/Flutter-Debug.xcconfig
-macos/Flutter/Flutter-Release.xcconfig
-macos/Flutter/GeneratedPluginRegistrant.swift
-macos/Pods/
-macos/Podfile.lock
-
-# Web
-web/flutter_service_worker.js
-
-# Credentials and Environment Variables
-.env
-.env.local
-.env.*.local
-.env*.example
-lib/core/constants/app_constants.dart
-!lib/core/constants/app_constants.dart.example
-
-# dart-define secrets file (real values); the .example template is committed
-dart_defines.json
-!dart_defines.example.json
-
-# Sensitive Files
-*.pem
-*.key
-*.p8
-*.p12
-*.keystore
-*.jks
-*.mobileprovision
-*.cer
-*.csr
-google-services.json
-GoogleService-Info.plist
-
-# Node and npm
-node_modules/
-package-lock.json
-npm-debug.log
-yarn-error.log
-
-# Amazon Q and Development Tools
-.amazonq/
-
-# Git
-.git/
-
-# Local environment
-.history/
-.vscode-server/
-
-# Build and Cache
-*.class
-*.o
-*.so
-*.dylib
-*.dll
-*.exe
-*.out
-dist/
-bin/
-
-# Logs
-*.log
-
-# OS
-.DS_Store
-.DS_Store?
-._*
-.Spotlight-V100
-.Trashes
-ehthumbs.db
-Thumbs.db
-
-# Temporary Files
-tmp/
-temp/
-*.tmp
-*.bak
-
-# Heap dumps / profiler output (can be huge and may contain in-memory secrets)
-*.hprof
-
-# Generated Documentation
-doc/api/
-
-# Internal release strategy and risk notes — not for public consumption.
-# PRIVACY_POLICY.md is deliberately NOT ignored: Google Play requires a publicly
-# reachable privacy-policy URL, and this repo is where it gets hosted from.
-PLAY_STORE_COMPLIANCE.md
-
-# Local build artifacts that must never be published
 *.apk
 *.aab
 *.aar
+*.hprof
+
+# Secrets and per-developer configuration
+.env
+.env.*
+dart_defines.json
+lib/core/constants/app_constants.dart
+google-services.json
+GoogleService-Info.plist
+android/key.properties
+*.jks
+*.keystore
+*.p8
+*.p12
+*.pem
+*.key
+
+# Cloudflare Worker
+node_modules/
+.wrangler/
+.dev.vars
+
+# Editors, tools and the operating system
+.vscode/
+.idea/
+*.iml
+*.swp
+*~
+.claude/
+.amazonq/
+.history/
+.DS_Store
+Thumbs.db
+
+# Leftovers
+*.log
+*.tmp
+*.bak
+*.zip
+*.7z
+tmp/
+temp/
